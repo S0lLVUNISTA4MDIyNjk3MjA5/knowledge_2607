@@ -1,0 +1,1345 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PLM × システム設計データ ナレッジデータ変換ツール</title>
+  <script src="https://unpkg.com/cytoscape@3.26.0/dist/cytoscape.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --success: #16a34a;
+      --bg: #f7f9fb;
+      --border: #d9e2ec;
+      --text: #222;
+      --muted: #475569;
+      --shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+      margin: 0; padding: 20px;
+      background: var(--bg); color: var(--text);
+    }
+    h1 { font-size: 22px; margin: 0 0 14px; }
+    h2 { font-size: 16px; margin: 0 0 10px; }
+
+    /* ── カード ── */
+    .card {
+      background: #fff; border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px; margin-bottom: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    /* ── タブ（色反転） ── */
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab-btn {
+      border: 2px solid var(--primary);
+      background: #fff; color: var(--primary);
+      padding: 10px 20px; border-radius: 10px;
+      cursor: pointer; font-weight: 700; font-size: 14px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .tab-btn:hover  { background: #dbeafe; }
+    .tab-btn.active { background: var(--primary); color: #fff; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* ── フォーム ── */
+    label { display: block; font-weight: bold; margin-top: 10px; }
+    input[type="file"]  { margin-top: 6px; }
+    input[type="text"]  {
+      width: 100%; padding: 8px; margin-top: 6px;
+      border: 1px solid #cbd5e1; border-radius: 6px;
+    }
+
+    /* ── ボタン ── */
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button {
+      padding: 10px 14px; border: none; border-radius: 6px;
+      cursor: pointer; background: var(--primary); color: #fff;
+      font-weight: 700; font-size: 13px;
+    }
+    button:hover    { background: var(--primary-dark); }
+    button.success  { background: var(--success); }
+    button.success:hover { background: #15803d; }
+    button.secondary { background: #475569; }
+    button.secondary:hover { background: #334155; }
+    button.warn     { background: #f59e0b; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+
+    /* ── ステータス ── */
+    .status { font-size: 13px; color: var(--muted); margin-top: 10px; }
+
+    /* ── コード出力 ── */
+    textarea {
+      width: 100%; min-height: 280px;
+      font-family: Consolas, monospace; font-size: 13px;
+      white-space: pre; overflow: auto;
+      border: 1px solid #cbd5e1; border-radius: 6px;
+      padding: 10px; background: #f8fafc;
+    }
+
+    /* ── 照合サマリ ── */
+    .summary-box { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+    .summary-box ul { margin: 0; padding-left: 20px; }
+
+    /* ── 表形式（編集対応） ── */
+    .table-wrap { overflow: auto; max-height: 560px; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; min-width: 900px; }
+    th, td {
+      border: 1px solid #e2e8f0; padding: 8px 10px;
+      vertical-align: top; font-size: 13px; text-align: left;
+    }
+    th { background: #eef2ff; position: sticky; top: 0; z-index: 1; }
+    tr.row-selected { background: #dbeafe !important; }
+
+    /* 編集モード */
+    .edit-mode td { cursor: cell; }
+    .edit-mode td:hover { background: #fef9c3; outline: 1px solid #fbbf24; }
+    td.editing { padding: 0 !important; }
+    td.editing input {
+      width: 100%; border: 2px solid var(--primary); border-radius: 0;
+      padding: 7px 10px; font: inherit; font-size: 13px;
+      background: #eff6ff; outline: none;
+    }
+
+    /* ── ノード詳細 ── */
+    .node-detail {
+      white-space: pre-wrap; background: #f8fafc;
+      border: 1px solid #cbd5e1; border-radius: 6px;
+      padding: 10px; font-size: 13px; margin-top: 8px;
+    }
+
+    /* ── グラフ ── */
+    #cy {
+      width: 100%; height: 700px;
+      border: 1px solid #cbd5e1; border-radius: 8px;
+      background: #fafcff;
+    }
+
+    /* ── 凡例 ── */
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; margin-bottom: 10px; }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .legend-dot { width: 16px; height: 16px; border-radius: 4px; border: 2px solid; }
+
+    .edit-badge {
+      display: inline-block; background: #f59e0b; color: #fff;
+      font-size: 12px; font-weight: 700; padding: 3px 10px;
+      border-radius: 999px; margin-left: 8px; vertical-align: middle;
+    }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 12px; }
+
+    /* 詳細テーブル：フィルタ非一致行を薄くする */
+    tr.detail-hidden { display: none; }
+    tr.detail-filtered-out { opacity: 0.25; pointer-events: none; }
+
+    /* 詳細テーブル編集モード */
+    .detail-edit-mode td { cursor: cell; }
+    .detail-edit-mode td:hover { background: #fef9c3; outline: 1px solid #fbbf24; }
+    #detailTableBody td.editing { padding: 0 !important; }
+    #detailTableBody td.editing input {
+      width: 100%; border: 2px solid var(--primary); border-radius: 0;
+      padding: 7px 10px; font: inherit; font-size: 13px;
+      background: #eff6ff; outline: none;
+    }
+  </style>
+</head>
+<body>
+<h1>PLM × システム設計データ ナレッジデータ変換ツール</h1>
+
+<!-- ── 入力カード ── -->
+<div class="card">
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px;">
+    <div>
+      <label>PLMデータ（JSON）</label>
+      <input type="file" id="plmFile" accept=".json,application/json" />
+    </div>
+    <div>
+      <label>システム設計データ（JSON）</label>
+      <input type="file" id="sysFile" accept=".json,application/json" />
+    </div>
+    <div>
+      <label>グラフ名</label>
+      <input type="text" id="graphName" placeholder="例: 車両走行速度_照合グラフ" />
+    </div>
+  </div>
+  <div class="btn-row">
+    <button id="loadBtn" disabled>読み込み・照合</button>
+    <button id="saveGraphBtn" class="secondary" disabled>グラフ保存(JSON)</button>
+    <button id="saveSvgBtn" class="secondary" disabled>SVG保存</button>
+    <button id="loadGraphBtn" class="secondary">保存済みグラフ読込</button>
+    <button id="downloadBtn" class="secondary" disabled>SysML v2 (.sysml) DL</button>
+    <button id="downloadJsonBtn" class="secondary" disabled>JSON DL</button>
+    <button id="downloadExcelBtn" class="success" disabled>詳細テーブルExcel出力</button>
+  </div>
+  <input type="file" id="graphLoadFile" accept=".json,application/json" style="display:none;" />
+  <div id="status" class="status">PLMデータとシステム設計データを選択してください。</div>
+</div>
+
+<!-- ── タブ ── -->
+<div class="tabs">
+  <button class="tab-btn active" data-tab="tabCode">SysML出力</button>
+  <button class="tab-btn" data-tab="tabTable">表形式表示</button>
+  <button class="tab-btn" data-tab="tabGraph">ナレッジグラフ</button>
+  <button class="tab-btn" data-tab="tabDetail">詳細テーブル</button>
+  <button class="tab-btn" data-tab="tabLogic">照合ロジック設定</button>
+</div>
+
+<!-- ── SysML出力タブ ── -->
+<div id="tabCode" class="tab-panel active">
+  <div class="card">
+    <h2>SysML v2 テキスト出力（正式構文準拠）</h2>
+    <div style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+      requirement def / part def / block def / satisfy / dependency を含むSysML v2正式構文で出力します。
+    </div>
+    <div id="resultArea" class="summary-box" style="display:none;"></div>
+    <textarea id="outputArea" readonly placeholder="読み込み後に出力されます。"></textarea>
+  </div>
+</div>
+
+<!-- ── 表形式表示タブ ── -->
+<div id="tabTable" class="tab-panel">
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <div>
+        <h2 style="display:inline;">表形式表示</h2>
+        <span id="editBadge" class="edit-badge" style="display:none;">編集中</span>
+      </div>
+      <div style="font-size:13px; color:var(--muted);">表示件数: <strong id="tableEditCount">0</strong></div>
+    </div>
+    <div class="small" id="tableEditHint" style="font-size:12px; color:var(--muted); margin:4px 0 8px;">読み込み後に表示されます。</div>
+    <div class="actions">
+      <button id="toggleEditBtn">✏️ 編集モード ON</button>
+      <button id="undoEditBtn" class="secondary" style="display:none;">↩ 元に戻す</button>
+      <button id="dlEditExcelBtn" class="success">Excelダウンロード</button>
+      <button id="dlEditJsonBtn" class="secondary">編集済みJSON保存</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead id="editTableHead"></thead>
+        <tbody id="editTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── ナレッジグラフタブ ── -->
+<div id="tabGraph" class="tab-panel">
+  <div class="card">
+    <h2>ナレッジグラフ</h2>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#fef3c7;border-color:#f59e0b;"></div>設計仕様（Requirement）</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#dcfce7;border-color:#22c55e;"></div>PLM部品（Part）</div>
+      <div class="legend-item"><span style="color:#16a34a;font-weight:700;">―</span> 信頼度≥0.9</div>
+      <div class="legend-item"><span style="color:#eab308;font-weight:700;">―</span> 0.75〜0.9</div>
+      <div class="legend-item"><span style="color:#ef4444;font-weight:700;">―</span> &lt;0.75</div>
+    </div>
+    <div id="cy"></div>
+    <h2 style="margin-top:14px;">選択ノード詳細</h2>
+    <div id="detailArea" class="node-detail">ノードをクリックすると詳細を表示します。</div>
+  </div>
+</div>
+
+<!-- ── 詳細テーブルタブ ── -->
+<div id="tabDetail" class="tab-panel">
+  <div class="card">
+    <!-- ヘッダ行 -->
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <div>
+        <h2 style="display:inline; margin:0;">詳細テーブル</h2>
+        <span id="detailEditBadge" class="edit-badge" style="display:none;">編集中</span>
+      </div>
+      <div style="font-size:13px; color:var(--muted);">
+        表示件数: <strong id="detailCount">0</strong>
+        <span id="detailFilterBadge" style="display:none; margin-left:8px; background:#6366f1; color:#fff; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px;">フィルタ中</span>
+      </div>
+    </div>
+
+    <!-- フィルタパネル -->
+    <details id="detailFilterPanel" style="margin-bottom:12px;">
+      <summary style="cursor:pointer; font-weight:700; padding:8px 12px; background:#f1f5f9; border-radius:8px; border:1px solid #e2e8f0; user-select:none;">
+        🔍 フィルタ条件
+      </summary>
+      <div style="padding:12px; border:1px solid #e2e8f0; border-top:none; border-radius:0 0 8px 8px; background:#fafcff;">
+        <!-- テキスト検索（全列） -->
+        <div style="margin-bottom:10px;">
+          <label style="font-size:12px; color:var(--muted); font-weight:600; margin-bottom:4px;">全列テキスト検索</label>
+          <input type="text" id="detailFilterText" placeholder="キーワードを入力（全列に部分一致）" style="margin-top:0;" />
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin-bottom:10px;">
+          <div>
+            <label style="font-size:12px; color:var(--muted); font-weight:600;">変更可否</label>
+            <select id="detailFilterChange" style="margin-top:4px;">
+              <option value="">すべて</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:12px; color:var(--muted); font-weight:600;">照合PLM件数（最小）</label>
+            <input type="number" id="detailFilterMinPlm" min="0" placeholder="例: 1" style="margin-top:4px;" />
+          </div>
+          <div>
+            <label style="font-size:12px; color:var(--muted); font-weight:600;">最大信頼度（最小値）</label>
+            <input type="number" id="detailFilterMinConf" min="0" max="1" step="0.01" placeholder="例: 0.7" style="margin-top:4px;" />
+          </div>
+        </div>
+        <div class="actions" style="margin:0;">
+          <button id="applyDetailFilter">フィルタ適用 → グラフ反映</button>
+          <button id="resetDetailFilter" class="secondary">リセット</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- ボタン行 -->
+    <div class="actions">
+      <button id="detailToggleEditBtn">✏️ 編集モード ON</button>
+      <button id="detailUndoBtn" class="secondary" style="display:none;">↩ 元に戻す</button>
+      <button id="dlDetailExcelBtn" class="success" disabled>Excelダウンロード</button>
+    </div>
+    <div id="detailEditHint" style="font-size:12px; color:var(--muted); margin-bottom:8px;">
+      読み込み後に表示されます。
+    </div>
+
+    <!-- テーブル -->
+    <div class="table-wrap">
+      <table>
+        <thead id="detailTableHead"></thead>
+        <tbody id="detailTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── 照合ロジック設定タブ ── -->
+<div id="tabLogic" class="tab-panel">
+  <div class="card">
+    <h2>照合ロジック設定</h2>
+    <p style="font-size:13px; color:var(--muted); margin:0 0 14px;">
+      synonymMap・信頼度ルール・最小信頼度閾値をここで編集できます。<br>
+      変更は即座に照合ロジックに反映されます。「再照合」で結果を更新してください。
+    </p>
+
+    <div class="actions">
+      <button id="exportLogicBtn" class="success">📥 ロジックをJSONで書き出し</button>
+      <button id="importLogicBtn" class="secondary">📤 ロジックJSONを読み込み</button>
+      <button id="rerunMatchBtn">🔄 再照合してグラフ・テーブル更新</button>
+    </div>
+    <input type="file" id="logicImportFile" accept=".json,application/json" style="display:none;" />
+
+    <!-- 最小信頼度閾値 -->
+    <div class="card" style="margin-bottom:14px;">
+      <h2 style="font-size:14px; margin:0 0 8px;">最小信頼度閾値（この値未満の照合を除外）</h2>
+      <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <input type="number" id="logicMinConf" min="0" max="1" step="0.01" value="0.7"
+               style="width:120px; margin-top:0;" />
+        <span style="font-size:13px; color:var(--muted);">現在: <strong id="logicMinConfDisplay">0.70</strong></span>
+      </div>
+    </div>
+
+    <!-- 信頼度ルール -->
+    <div class="card" style="margin-bottom:14px;">
+      <h2 style="font-size:14px; margin:0 0 10px;">信頼度ルール（一致方法ごとのスコア）</h2>
+      <div style="overflow-x:auto;">
+        <table style="min-width:500px;">
+          <thead>
+            <tr>
+              <th>一致方法</th>
+              <th>説明</th>
+              <th>信頼度スコア</th>
+            </tr>
+          </thead>
+          <tbody id="confRulesBody"></tbody>
+        </table>
+      </div>
+      <div style="font-size:12px; color:var(--muted); margin-top:8px;">
+        ※ exact（完全一致）は常に1.0固定です。スコアは0〜1の範囲で入力してください。
+      </div>
+    </div>
+
+    <!-- synonymMap 編集 -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h2 style="font-size:14px; margin:0;">同義語マップ（synonymMap）</h2>
+        <button id="addSynonymBtn" class="secondary" style="padding:6px 12px;">＋ 行を追加</button>
+      </div>
+      <div style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+        「基本語」に対して「同義語（カンマ区切り）」を設定します。両方に一致した場合に synonym 判定されます。
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="min-width:600px;">
+          <thead>
+            <tr>
+              <th style="width:220px;">基本語（base）</th>
+              <th>同義語（synonyms）カンマ区切り</th>
+              <th style="width:60px;">削除</th>
+            </tr>
+          </thead>
+          <tbody id="synonymTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  /* ═══════════════════════════════════════════
+     状態
+  ═══════════════════════════════════════════ */
+  let plmData = null, sysData = null, mergedResult = null, cy = null;
+  let editData = [];          // 表形式編集用データ（sysListのコピー）
+  let editHeaders = [];
+  let isEditMode = false;
+  let selectedRows = new Set();
+
+  // 詳細テーブル用
+  let detailRows = [];        // buildDetailRows の結果（フラット行データ）
+  let detailHeaders = [];
+  let detailFiltered = [];    // フィルタ後の表示インデックス集合
+  let isDetailEditMode = false;
+
+  /* ═══════════════════════════════════════════
+     DOM参照
+  ═══════════════════════════════════════════ */
+  const $ = id => document.getElementById(id);
+  const plmFile       = $('plmFile');
+  const sysFile       = $('sysFile');
+  const graphName     = $('graphName');
+  const loadBtn       = $('loadBtn');
+  const saveGraphBtn  = $('saveGraphBtn');
+  const saveSvgBtn    = $('saveSvgBtn');
+  const loadGraphBtn  = $('loadGraphBtn');
+  const graphLoadFile = $('graphLoadFile');
+  const downloadBtn   = $('downloadBtn');
+  const downloadJsonBtn   = $('downloadJsonBtn');
+  const downloadExcelBtn  = $('downloadExcelBtn');
+  const dlDetailExcelBtn  = $('dlDetailExcelBtn');
+  const statusEl      = $('status');
+  const outputArea    = $('outputArea');
+  const resultArea    = $('resultArea');
+  const detailArea    = $('detailArea');
+  const editTableHead = $('editTableHead');
+  const editTableBody = $('editTableBody');
+  const tableEditCount= $('tableEditCount');
+  // 詳細テーブル
+  const detailTableHead = $('detailTableHead');
+  const detailTableBody = $('detailTableBody');
+  const detailCountEl   = $('detailCount');
+
+  /* ═══════════════════════════════════════════
+     タブ切替
+  ═══════════════════════════════════════════ */
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      $(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  /* ═══════════════════════════════════════════
+     ユーティリティ
+  ═══════════════════════════════════════════ */
+  function readJsonFile(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => { try { resolve(JSON.parse(r.result)); } catch(e) { reject(e); } };
+      r.onerror = reject;
+      r.readAsText(file, 'UTF-8');
+    });
+  }
+  function normalizeText(v) {
+    if (v == null) return '';
+    return String(v).replace(/\r\n/g,'\n').replace(/　/g,' ').trim();
+  }
+  function safeFileName(name) { return name.replace(/[\\\/:*?"<>|]/g,'_').trim(); }
+  function graphNameOrDefault() { return normalizeText(graphName.value) || (mergedResult?.graph_name || 'unnamed_graph'); }
+  function downloadText(filename, text, mime='text/plain') {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text],{type:mime}));
+    a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+                    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+  function escapeXml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+                    .replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+  }
+  function formatCell(v) {
+    if (v==null) return '';
+    if (typeof v==='object') return JSON.stringify(v);
+    return String(v).replace(/\n/g,' / ');
+  }
+
+  /* ═══════════════════════════════════════════
+     照合ロジック設定（動的・編集可能）
+  ═══════════════════════════════════════════ */
+
+  // ── デフォルト定義 ──
+  let matchLogic = {
+    version: '1.0',
+    minConfidence: 0.7,
+    confidenceRules: [
+      { method:'exact',   score: 1.00, description:'PLMテキストにキーワードが完全含一致', editable: false },
+      { method:'code',    score: 0.95, description:'品目コードと完全一致',                editable: true  },
+      { method:'synonym', score: 0.85, description:'synonymMapによる同義語一致',          editable: true  },
+      { method:'model',   score: 0.80, description:'3次元モデル名に部分一致',             editable: true  },
+      { method:'partial', score: 0.70, description:'構成機器名称に部分一致',              editable: true  }
+    ],
+    synonymMap: {
+      '主枠':     ['フレーム','ベース'],
+      'カバー':   ['カバーA','カバーB'],
+      '送風機':   ['ファン','ブロワ'],
+      '碍子':     ['インシュレータ'],
+      '室外送風機':['送風機']
+    }
+  };
+
+  // ロジックから動的にスコアを引く
+  function getScore(method) {
+    return matchLogic.confidenceRules.find(r=>r.method===method)?.score ?? 0;
+  }
+
+  function calcConfidence(keyword, plmText, plm) {
+    const name  = normalizeText(plm['構成機器名称']);
+    const code  = normalizeText(plm['品目コード']);
+    const model = normalizeText(plm['3次元上の部品構成モデル名']);
+    if (plmText.includes(keyword)) return 1.0;
+    if (code && keyword === code)  return getScore('code');
+    for (const [base, synonyms] of Object.entries(matchLogic.synonymMap)) {
+      const hB = keyword.includes(base)||plmText.includes(base)||name.includes(base);
+      const hS = synonyms.some(s=>keyword.includes(s)||plmText.includes(s)||name.includes(s));
+      if (hB && hS) return getScore('synonym');
+    }
+    if (model.includes(keyword))                           return getScore('model');
+    if (name.includes(keyword)||keyword.includes(name))    return getScore('partial');
+    return 0.0;
+  }
+
+  function matchPlmParts(sysItem, plmList) {
+    const keywords = normalizeText(sysItem['影響する部品'])
+      .split(/\n|、|,|\/|・/g).map(s=>s.replace(/^\-+/,'').trim()).filter(Boolean);
+    const matches = [];
+    for (const plm of plmList) {
+      const name  = normalizeText(plm['構成機器名称']);
+      const code  = normalizeText(plm['品目コード']);
+      const model = normalizeText(plm['3次元上の部品構成モデル名']);
+      const plmText = `${name} ${code} ${model}`;
+      let bestC=0, bestKw='', bestM='none';
+      for (const kw of keywords) {
+        const c = calcConfidence(kw, plmText, plm);
+        if (c > bestC) {
+          bestC=c; bestKw=kw;
+          bestM = c===1.0?'exact':c>=getScore('code')?'code':c>=getScore('synonym')?'synonym':c>=getScore('model')?'model':c>=getScore('partial')?'partial':'none';
+        }
+      }
+      if (bestC >= matchLogic.minConfidence)
+        matches.push({...plm, matchedKeyword:bestKw, confidence:bestC, matchMethod:bestM});
+    }
+    return [...new Map(matches.map(x=>[JSON.stringify(x),x])).values()];
+  }
+
+  /* ── GUI描画 ── */
+  function renderLogicUI() {
+    // 最小信頼度
+    $('logicMinConf').value = matchLogic.minConfidence;
+    $('logicMinConfDisplay').textContent = Number(matchLogic.minConfidence).toFixed(2);
+
+    // 信頼度ルール表
+    const tbody = $('confRulesBody');
+    tbody.innerHTML = matchLogic.confidenceRules.map((r,i) => `
+      <tr>
+        <td><strong>${escapeHtml(r.method)}</strong></td>
+        <td style="font-size:12px; color:var(--muted);">${escapeHtml(r.description)}</td>
+        <td>
+          ${r.editable
+            ? `<input type="number" min="0" max="1" step="0.01" value="${r.score}"
+                 data-rule-idx="${i}"
+                 style="width:90px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font:inherit;"
+                 onchange="updateRuleScore(${i}, this.value)" />`
+            : `<span style="font-weight:700;">${r.score.toFixed(2)}</span> <span style="font-size:11px;color:var(--muted);">（固定）</span>`
+          }
+        </td>
+      </tr>`).join('');
+
+    // synonymMap 表
+    renderSynonymTable();
+  }
+
+  function renderSynonymTable() {
+    const tbody = $('synonymTableBody');
+    const entries = Object.entries(matchLogic.synonymMap);
+    tbody.innerHTML = entries.map(([base, syns], i) => `
+      <tr data-syn-idx="${i}">
+        <td><input type="text" value="${escapeHtml(base)}" data-syn-base="${i}"
+              style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font:inherit;"
+              onchange="updateSynBase(${i}, this.value)" /></td>
+        <td><input type="text" value="${escapeHtml(syns.join(','))}" data-syn-vals="${i}"
+              style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font:inherit;"
+              onchange="updateSynVals(${i}, this.value)" /></td>
+        <td style="text-align:center;">
+          <button onclick="deleteSynRow(${i})" style="padding:4px 10px; background:#ef4444;">✕</button>
+        </td>
+      </tr>`).join('');
+  }
+
+  // 信頼度スコア更新
+  window.updateRuleScore = (idx, val) => {
+    const v = Math.min(1, Math.max(0, parseFloat(val)||0));
+    matchLogic.confidenceRules[idx].score = v;
+  };
+
+  // synonymMap 更新
+  window.updateSynBase = (idx, newBase) => {
+    const entries = Object.entries(matchLogic.synonymMap);
+    const [, syns] = entries[idx];
+    const newMap = {};
+    entries.forEach(([k,v], i) => { newMap[i===idx ? newBase : k] = v; });
+    matchLogic.synonymMap = newMap;
+  };
+  window.updateSynVals = (idx, val) => {
+    const entries = Object.entries(matchLogic.synonymMap);
+    const [base] = entries[idx];
+    matchLogic.synonymMap[base] = val.split(',').map(s=>s.trim()).filter(Boolean);
+  };
+  window.deleteSynRow = (idx) => {
+    const entries = Object.entries(matchLogic.synonymMap);
+    entries.splice(idx, 1);
+    matchLogic.synonymMap = Object.fromEntries(entries);
+    renderSynonymTable();
+  };
+
+  $('addSynonymBtn').addEventListener('click', () => {
+    matchLogic.synonymMap['新しい基本語'] = ['同義語1'];
+    renderSynonymTable();
+  });
+
+  $('logicMinConf').addEventListener('input', () => {
+    const v = Math.min(1, Math.max(0, parseFloat($('logicMinConf').value)||0));
+    matchLogic.minConfidence = v;
+    $('logicMinConfDisplay').textContent = v.toFixed(2);
+  });
+
+  /* ── 書き出し ── */
+  $('exportLogicBtn').addEventListener('click', () => {
+    const out = JSON.parse(JSON.stringify(matchLogic));
+    out.exported_at = new Date().toISOString();
+    downloadText('match_logic.json', JSON.stringify(out, null, 2), 'application/json');
+    statusEl.textContent = '照合ロジックを match_logic.json として書き出しました。';
+  });
+
+  /* ── 読み込み ── */
+  $('importLogicBtn').addEventListener('click', () => $('logicImportFile').click());
+  $('logicImportFile').addEventListener('change', async () => {
+    try {
+      const loaded = await readJsonFile($('logicImportFile').files[0]);
+      // バリデーション
+      if (!loaded.synonymMap || !loaded.confidenceRules || !Array.isArray(loaded.confidenceRules))
+        throw new Error('フォーマットが正しくありません（synonymMap / confidenceRules が必要です）。');
+      // exact ルールは固定なので読み込み側も editable:false を維持
+      loaded.confidenceRules = loaded.confidenceRules.map(r =>
+        r.method === 'exact' ? {...r, editable:false} : {...r, editable:true}
+      );
+      matchLogic = { ...matchLogic, ...loaded };
+      renderLogicUI();
+      statusEl.textContent = '照合ロジックを読み込みました。「再照合」ボタンで結果を更新してください。';
+    } catch(err) {
+      alert('読み込みエラー: ' + err.message);
+    }
+  });
+
+  /* ── 再照合 ── */
+  $('rerunMatchBtn').addEventListener('click', () => {
+    if (!mergedResult?.sysList || !mergedResult?.plmList) {
+      alert('先にPLMデータとシステム設計データを読み込んでください。');
+      return;
+    }
+    const sysList = mergedResult.sysList;
+    const plmList = mergedResult.plmList;
+
+    // SysML・グラフ・詳細テーブルを再生成
+    outputArea.value = toSysmlText(sysList, plmList);
+    resultArea.innerHTML = summarize(sysList, plmList);
+    detailRows = buildDetailRows(sysList, plmList);
+    renderDetailTableFull();
+    $('detailEditHint').textContent = 'フィルタ適用後、ナレッジグラフへ反映されます。';
+    renderGraph(sysList, plmList);
+
+    statusEl.textContent = '再照合・グラフ・テーブルを更新しました。';
+  });
+
+  /* ═══════════════════════════════════════════
+     SysML v2 テキスト生成（正式構文準拠）
+  ═══════════════════════════════════════════ */
+
+  // 文字列をSysML v2識別子として安全にする
+  function toId(s) {
+    return String(s).trim()
+      .replace(/[^\w぀-ヿ一-鿿]/g, '_')
+      .replace(/^(\d)/, '_$1')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'unnamed';
+  }
+
+  // 文字列値をSysML v2文字列リテラルとしてエスケープ
+  function toStr(s) {
+    return '"' + String(s||'').replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\n/g,'\\n') + '"';
+  }
+
+  function toSysmlText(sysList, plmList) {
+    const now = new Date().toISOString();
+    const pkgName = toId(graphNameOrDefault() || 'PLM_System_Traceability');
+
+    let t = '';
+
+    // ── ファイルヘッダコメント ──────────────────────────
+    t += `// SysML v2 Textual Notation\n`;
+    t += `// Generated: ${now}\n`;
+    t += `// Source: PLM × システム設計データ ナレッジデータ変換ツール\n`;
+    t += `// PLM件数: ${plmList.length}  設計仕様件数: ${sysList.length}\n\n`;
+
+    // ── 標準ライブラリ参照 ───────────────────────────────
+    t += `standard library package PLM_System_Traceability_Lib {\n`;
+    t += `    // 共通属性定義\n`;
+    t += `    attribute def ConfidenceScore { attribute value : Real; }\n`;
+    t += `    attribute def MatchMethod    { attribute value : String; }\n`;
+    t += `}\n\n`;
+
+    // ── メインパッケージ ─────────────────────────────────
+    t += `package '${pkgName}' {\n\n`;
+    t += `    import PLM_System_Traceability_Lib::*;\n\n`;
+
+    // ══ 1. RequirementDef（定義）────────────────────────
+    t += `    // =========================================\n`;
+    t += `    // 1. Requirement Definitions\n`;
+    t += `    // =========================================\n\n`;
+
+    sysList.forEach((item, idx) => {
+      const reqNum   = String(item.No || idx + 1).padStart(3, '0');
+      const defName  = toId(`DesignReq_${reqNum}_${normalizeText(item['設計仕様項目']).slice(0,20)}`);
+      const specVal  = normalizeText(item['ベース機の設計仕様(ベース機：MAU904)'] || '');
+      const change   = normalizeText(item['変更可否'] || '');
+      const warranty = normalizeText(item['保証区分'] || '');
+      const impSpec  = normalizeText(item['影響する仕様'] || '');
+      const impPart  = normalizeText(item['影響する部品'] || '');
+
+      t += `    requirement def ${defName} {\n`;
+      t += `        doc /* ${normalizeText(item['設計仕様項目'])} */\n\n`;
+      t += `        attribute reqId       : String = "SYS-${reqNum}";\n`;
+      t += `        attribute specValue   : String = ${toStr(specVal)};\n`;
+      t += `        attribute changeability : String = ${toStr(change)};\n`;
+      t += `        attribute warrantyType  : String = ${toStr(warranty)};\n`;
+      if (impSpec) t += `        attribute affectedSpec : String = ${toStr(impSpec)};\n`;
+      if (impPart) t += `        attribute affectedPart : String = ${toStr(impPart)};\n`;
+      t += `    }\n\n`;
+    });
+
+    // ══ 2. PartDef（PLM部品定義）───────────────────────
+    // 重複排除（品目コードベース）
+    const partDefMap = new Map();
+    sysList.forEach((item, idx) => {
+      matchPlmParts(item, plmList).forEach(plm => {
+        const code = normalizeText(plm['品目コード']) || normalizeText(plm['構成機器名称']);
+        if (!partDefMap.has(code)) partDefMap.set(code, plm);
+      });
+    });
+
+    t += `    // =========================================\n`;
+    t += `    // 2. Part Definitions (PLM Components)\n`;
+    t += `    // =========================================\n\n`;
+
+    partDefMap.forEach((plm, code) => {
+      const defName  = toId(`PLMPart_${code}`);
+      const name     = normalizeText(plm['構成機器名称']);
+      const model    = normalizeText(plm['3次元上の部品構成モデル名'] || '');
+      const matNo    = normalizeText(plm['素材（MATERIAL_NO）'] || plm['MATERIAL_NO'] || '');
+      const mat      = normalizeText(plm['素材（MATERIAL）']    || plm['MATERIAL']    || '');
+      const level    = normalizeText(plm['レベル'] || '');
+      const weight   = normalizeText(plm['重量'] || '');
+
+      t += `    part def ${defName} {\n`;
+      t += `        doc /* ${name} */\n\n`;
+      t += `        attribute itemCode  : String = ${toStr(code)};\n`;
+      t += `        attribute itemName  : String = ${toStr(name)};\n`;
+      if (model)  t += `        attribute modelName : String = ${toStr(model)};\n`;
+      if (level)  t += `        attribute bom_level : String = ${toStr(level)};\n`;
+      if (weight) t += `        attribute weight    : String = ${toStr(weight)};\n`;
+      if (matNo)  t += `        attribute materialNo : String = ${toStr(matNo)};\n`;
+      if (mat)    t += `        attribute material   : String = ${toStr(mat)};\n`;
+      t += `        attribute dataSource : String = "PLM";\n`;
+      t += `    }\n\n`;
+    });
+
+    // ══ 3. System Block（システム全体）─────────────────
+    t += `    // =========================================\n`;
+    t += `    // 3. System Block & Usage\n`;
+    t += `    // =========================================\n\n`;
+
+    t += `    block def PLM_DesignSystem {\n`;
+    t += `        doc /* PLM照合済みシステム設計モデル */\n\n`;
+
+    // requirement usage
+    sysList.forEach((item, idx) => {
+      const reqNum  = String(item.No || idx + 1).padStart(3, '0');
+      const defName = toId(`DesignReq_${reqNum}_${normalizeText(item['設計仕様項目']).slice(0,20)}`);
+      const useName = toId(`req_${reqNum}`);
+      t += `        requirement ${useName} : ${defName};\n`;
+    });
+
+    t += `\n`;
+
+    // part usage（重複排除済み）
+    partDefMap.forEach((plm, code) => {
+      const defName = toId(`PLMPart_${code}`);
+      const useName = toId(`part_${code}`);
+      t += `        part ${useName} : ${defName};\n`;
+    });
+
+    t += `    }\n\n`;
+
+    // ══ 4. satisfy / dependency（トレーサビリティ）────
+    t += `    // =========================================\n`;
+    t += `    // 4. Traceability: satisfy & dependency\n`;
+    t += `    // =========================================\n\n`;
+
+    sysList.forEach((item, idx) => {
+      const reqNum  = String(item.No || idx + 1).padStart(3, '0');
+      const reqDef  = toId(`DesignReq_${reqNum}_${normalizeText(item['設計仕様項目']).slice(0,20)}`);
+      const reqUse  = toId(`req_${reqNum}`);
+      const matches = matchPlmParts(item, plmList);
+
+      if (!matches.length) {
+        t += `    // REQ-${reqNum}: 照合PLMなし\n\n`;
+        return;
+      }
+
+      matches.forEach((plm, pidx) => {
+        const code    = normalizeText(plm['品目コード']) || normalizeText(plm['構成機器名称']);
+        const partDef = toId(`PLMPart_${code}`);
+        const partUse = toId(`part_${code}`);
+        const conf    = plm.confidence.toFixed(2);
+        const method  = plm.matchMethod;
+        const traceId = toId(`trace_REQ${reqNum}_${code}`);
+
+        // satisfy（部品が要求を満たす）
+        t += `    satisfy requirement PLM_DesignSystem::${reqUse}\n`;
+        t += `        by PLM_DesignSystem::${partUse} {\n`;
+        t += `            // confidence  = ${conf};\n`;
+        t += `            // matchMethod = "${method}";\n`;
+        t += `        }\n\n`;
+
+        // dependency（トレーサビリティリンク）
+        t += `    dependency ${traceId}\n`;
+        t += `        from PLM_DesignSystem::${reqUse}\n`;
+        t += `        to   PLM_DesignSystem::${partUse} {\n`;
+        t += `            attribute relationType : String = "affects";\n`;
+        t += `            attribute confidence   : Real   = ${conf};\n`;
+        t += `            attribute matchMethod  : String = "${method}";\n`;
+        t += `        }\n\n`;
+      });
+    });
+
+    t += `} // end package '${pkgName}'\n`;
+    return t;
+  }
+
+  function getGraphData(sysList, plmList) {
+    const nodes=[], edges=[];
+    sysList.forEach((item,idx) => {
+      const reqId = `REQ-${String(item.No||idx+1).padStart(3,'0')}`;
+      nodes.push({id:reqId, type:'requirement', label:normalizeText(item['設計仕様項目']), data:item});
+      matchPlmParts(item, plmList).forEach((plm,pidx) => {
+        const partId = `PART-${String(item.No||idx+1)}-${pidx+1}`;
+        nodes.push({id:partId, type:'part', label:normalizeText(plm['構成機器名称']), data:plm});
+        edges.push({id:`${reqId}-${partId}`, source:reqId, target:partId, type:'affects', confidence:plm.confidence, matchMethod:plm.matchMethod});
+      });
+    });
+    return {nodes, edges};
+  }
+
+  function summarize(sysList, plmList) {
+    let matched = 0;
+    sysList.forEach(item => { if (matchPlmParts(item, plmList).length > 0) matched++; });
+    return `<ul>
+      <li>システム設計データ件数: ${sysList.length}</li>
+      <li>PLMデータ件数: ${plmList.length}</li>
+      <li>PLM照合ありの設計仕様数: ${matched}</li>
+    </ul>`;
+  }
+
+  /* ═══════════════════════════════════════════
+     詳細テーブル：行データ構築・描画・フィルタ・編集・グラフ連携
+  ═══════════════════════════════════════════ */
+  function buildDetailRows(sysList, plmList) {
+    return sysList.map((item,idx) => {
+      const matches = matchPlmParts(item, plmList);
+      const maxC = matches.length ? Math.max(...matches.map(m=>m.confidence||0)) : 0;
+      return {
+        '_reqId': `REQ-${String(item.No||idx+1).padStart(3,'0')}`,
+        'No': item.No||idx+1,
+        '設計仕様項目': normalizeText(item['設計仕様項目']),
+        'ベース機の設計仕様': normalizeText(item['ベース機の設計仕様(ベース機：MAU904)']),
+        '変更可否': normalizeText(item['変更可否']),
+        '保証区分': normalizeText(item['保証区分']),
+        '影響する部品': normalizeText(item['影響する部品']),
+        '照合PLM件数': matches.length,
+        '最大信頼度': Number(maxC.toFixed(2)),
+        '照合PLM名称一覧': matches.map(m=>normalizeText(m['構成機器名称'])).join('\n'),
+        '照合品目コード一覧': matches.map(m=>normalizeText(m['品目コード'])).join('\n'),
+        '照合モデル名一覧': matches.map(m=>normalizeText(m['3次元上の部品構成モデル名'])).join('\n')
+      };
+    });
+  }
+
+  function renderDetailTableFull() {
+    if (!detailRows.length) {
+      detailTableHead.innerHTML='';
+      detailTableBody.innerHTML='<tr><td>データなし</td></tr>';
+      detailCountEl.textContent='0'; return;
+    }
+    detailHeaders = Object.keys(detailRows[0]).filter(k => k !== '_reqId');
+    detailTableHead.innerHTML = `<tr>${detailHeaders.map(h=>`<th>${escapeHtml(h)}</th>`).join('')}</tr>`;
+    detailTableBody.innerHTML = detailRows.map((row,idx)=>
+      `<tr data-idx="${idx}" data-reqid="${escapeHtml(row._reqId||'')}">
+        ${detailHeaders.map(h=>`<td data-key="${escapeHtml(h)}">${escapeHtml(formatCell(row[h]))}</td>`).join('')}
+      </tr>`
+    ).join('');
+    detailCountEl.textContent = detailRows.length;
+    detailFiltered = new Set(detailRows.map((_,i)=>i));
+    updateDetailFilterBadge();
+    attachDetailEditListeners();
+    populateFilterDropdowns();
+  }
+
+  function populateFilterDropdowns() {
+    const sel = $('detailFilterChange');
+    const vals = [...new Set(detailRows.map(r=>r['変更可否']).filter(Boolean))].sort();
+    sel.innerHTML = '<option value="">すべて</option>' + vals.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+  }
+
+  function applyDetailFilter() {
+    const text    = ($('detailFilterText').value||'').trim().toLowerCase();
+    const change  = $('detailFilterChange').value;
+    const minPlm  = $('detailFilterMinPlm').value !== '' ? Number($('detailFilterMinPlm').value) : null;
+    const minConf = $('detailFilterMinConf').value !== '' ? Number($('detailFilterMinConf').value) : null;
+    detailFiltered = new Set();
+    detailTableBody.querySelectorAll('tr').forEach(tr => {
+      const idx = Number(tr.dataset.idx);
+      const row = detailRows[idx];
+      if (!row) return;
+      const textMatch  = !text   || detailHeaders.some(h => formatCell(row[h]).toLowerCase().includes(text));
+      const changeMatch= !change || row['変更可否'] === change;
+      const plmMatch   = minPlm  === null || Number(row['照合PLM件数']) >= minPlm;
+      const confMatch  = minConf === null || Number(row['最大信頼度'])  >= minConf;
+      const visible = textMatch && changeMatch && plmMatch && confMatch;
+      tr.classList.toggle('detail-hidden', !visible);
+      if (visible) detailFiltered.add(idx);
+    });
+    detailCountEl.textContent = `${detailFiltered.size} / ${detailRows.length}`;
+    updateDetailFilterBadge();
+    applyGraphFilter();
+  }
+
+  function resetDetailFilter() {
+    $('detailFilterText').value=''; $('detailFilterChange').value='';
+    $('detailFilterMinPlm').value=''; $('detailFilterMinConf').value='';
+    detailTableBody.querySelectorAll('tr').forEach(tr=>tr.classList.remove('detail-hidden'));
+    detailFiltered = new Set(detailRows.map((_,i)=>i));
+    detailCountEl.textContent = detailRows.length;
+    updateDetailFilterBadge();
+    applyGraphFilter();
+  }
+
+  function updateDetailFilterBadge() {
+    $('detailFilterBadge').style.display = (detailFiltered.size < detailRows.length) ? 'inline' : 'none';
+  }
+
+  function applyGraphFilter() {
+    if (!cy) return;
+    const visibleReqIds = new Set([...detailFiltered].map(i=>detailRows[i]?._reqId).filter(Boolean));
+    cy.batch(() => {
+      cy.nodes().forEach(n => {
+        if (n.data('type')==='requirement') n.style('display', visibleReqIds.has(n.id()) ? 'element' : 'none');
+      });
+      cy.edges().forEach(e => {
+        const vis = visibleReqIds.has(e.data('source'));
+        e.style('display', vis ? 'element' : 'none');
+        const tgt = cy.getElementById(e.data('target'));
+        if (tgt.length) {
+          const anyVis = tgt.connectedEdges().some(ed=>ed.style('display')!=='none');
+          tgt.style('display', anyVis ? 'element' : 'none');
+        }
+      });
+    });
+    statusEl.textContent = `グラフ反映済み：${visibleReqIds.size} 件の要求ノードを表示中。`;
+  }
+
+  function attachDetailEditListeners() {
+    if (!isDetailEditMode) return;
+    detailTableBody.querySelectorAll('td').forEach(td => {
+      td.addEventListener('click', e => {
+        if (td.classList.contains('editing')) return;
+        const idx = Number(td.closest('tr').dataset.idx);
+        const key = td.dataset.key;
+        const cur = formatCell(detailRows[idx]?.[key]);
+        td.classList.add('editing');
+        const inp = document.createElement('input');
+        inp.type='text'; inp.value=cur;
+        td.textContent=''; td.appendChild(inp);
+        inp.focus(); inp.select();
+        const commit = () => {
+          if (detailRows[idx]) detailRows[idx][key]=inp.value;
+          td.classList.remove('editing'); td.textContent=inp.value; td.dataset.key=key;
+        };
+        inp.addEventListener('blur', commit);
+        inp.addEventListener('keydown', ev=>{
+          if (ev.key==='Enter') { ev.preventDefault(); commit(); }
+          if (ev.key==='Escape') { td.classList.remove('editing'); td.textContent=cur; td.dataset.key=key; }
+        });
+        e.stopPropagation();
+      });
+    });
+  }
+
+  $('detailToggleEditBtn').addEventListener('click', () => {
+    if (!detailRows.length) return;
+    isDetailEditMode = !isDetailEditMode;
+    const btn=$('detailToggleEditBtn'), badge=$('detailEditBadge'), undo=$('detailUndoBtn'), hint=$('detailEditHint');
+    if (isDetailEditMode) {
+      btn.textContent='✏️ 編集モード OFF'; btn.classList.add('warn');
+      badge.style.display='inline'; undo.style.display='';
+      hint.textContent='セルをクリックして直接編集。Enterで確定、Escでキャンセル。';
+      detailTableBody.classList.add('detail-edit-mode'); attachDetailEditListeners();
+    } else {
+      btn.textContent='✏️ 編集モード ON'; btn.classList.remove('warn');
+      badge.style.display='none'; undo.style.display='none';
+      hint.textContent='フィルタ適用後、ナレッジグラフへ反映されます。';
+      detailTableBody.classList.remove('detail-edit-mode');
+    }
+  });
+
+  $('detailUndoBtn').addEventListener('click', () => {
+    if (!confirm('編集内容を破棄して元のデータに戻しますか？')) return;
+    if (mergedResult) { detailRows = buildDetailRows(mergedResult.sysList||[], mergedResult.plmList||[]); renderDetailTableFull(); }
+  });
+
+  $('applyDetailFilter').addEventListener('click', applyDetailFilter);
+  $('resetDetailFilter').addEventListener('click', resetDetailFilter);
+  $('detailFilterText').addEventListener('input', applyDetailFilter);
+
+  dlDetailExcelBtn.addEventListener('click', () => {
+    const exportData = [...detailFiltered].sort((a,b)=>a-b).map(i=>{ const r={...detailRows[i]}; delete r._reqId; return r; });
+    if (!exportData.length) return alert('出力対象がありません。');
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    ws['!cols'] = [{wch:8},{wch:30},{wch:35},{wch:12},{wch:15},{wch:30},{wch:12},{wch:12},{wch:30},{wch:20},{wch:30}];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '詳細テーブル');
+    XLSX.writeFile(wb, `${safeFileName(graphNameOrDefault())}_詳細テーブル.xlsx`);
+    statusEl.textContent = 'Excelを保存しました（フィルタ済みデータ）。';
+  });
+
+  /* ═══════════════════════════════════════════
+     表形式編集タブ
+  ═══════════════════════════════════════════ */
+  function renderEditTable(data) {
+    selectedRows = new Set();
+    if (!data || !data.length) {
+      editTableHead.innerHTML=''; editTableBody.innerHTML='<tr><td>データなし</td></tr>';
+      tableEditCount.textContent='0'; return;
+    }
+    tableEditCount.textContent = data.length;
+    editHeaders = Array.from(new Set(data.flatMap(item => Object.keys(item||{}))));
+    editTableHead.innerHTML = `<tr>${editHeaders.map(h=>`<th>${escapeHtml(h)}</th>`).join('')}</tr>`;
+    editTableBody.innerHTML = data.map((item,idx)=>
+      `<tr data-idx="${idx}">${editHeaders.map(h=>`<td data-key="${escapeHtml(h)}">${escapeHtml(formatCell(item?.[h]))}</td>`).join('')}</tr>`
+    ).join('');
+    isEditMode ? (editTableBody.classList.add('edit-mode'), attachEditListeners()) :
+                 (editTableBody.classList.remove('edit-mode'), attachSelectListeners());
+  }
+
+  function attachSelectListeners() {
+    editTableBody.querySelectorAll('tr').forEach(tr => {
+      tr.addEventListener('click', () => {
+        const idx = Number(tr.dataset.idx);
+        selectedRows.has(idx) ? selectedRows.delete(idx) : selectedRows.add(idx);
+        tr.classList.toggle('row-selected');
+      });
+    });
+  }
+
+  function attachEditListeners() {
+    editTableBody.querySelectorAll('td').forEach(td => {
+      td.addEventListener('click', e => {
+        if (td.classList.contains('editing')) return;
+        const idx = Number(td.closest('tr').dataset.idx);
+        const key = td.dataset.key;
+        const cur = formatCell(editData[idx]?.[key]);
+        td.classList.add('editing');
+        const inp = document.createElement('input');
+        inp.type='text'; inp.value=cur;
+        td.textContent=''; td.appendChild(inp);
+        inp.focus(); inp.select();
+        const commit = () => {
+          if (editData[idx] !== undefined) editData[idx][key] = inp.value;
+          td.classList.remove('editing');
+          td.textContent = inp.value;
+          td.dataset.key = key;
+        };
+        inp.addEventListener('blur', commit);
+        inp.addEventListener('keydown', ev => {
+          if (ev.key==='Enter')  { ev.preventDefault(); commit(); }
+          if (ev.key==='Escape') { td.classList.remove('editing'); td.textContent=cur; td.dataset.key=key; }
+        });
+        e.stopPropagation();
+      });
+    });
+  }
+
+  $('toggleEditBtn').addEventListener('click', () => {
+    if (!editData.length) return;
+    isEditMode = !isEditMode;
+    const btn   = $('toggleEditBtn');
+    const badge = $('editBadge');
+    const undo  = $('undoEditBtn');
+    const hint  = $('tableEditHint');
+    if (isEditMode) {
+      btn.textContent='✏️ 編集モード OFF'; btn.classList.add('warn');
+      badge.style.display='inline'; undo.style.display='';
+      hint.textContent='セルをクリックして直接編集。Enterで確定、Escでキャンセル。';
+      editTableBody.classList.add('edit-mode'); attachEditListeners();
+    } else {
+      btn.textContent='✏️ 編集モード ON'; btn.classList.remove('warn');
+      badge.style.display='none'; undo.style.display='none';
+      hint.textContent='行をクリックで選択/解除できます。';
+      editTableBody.classList.remove('edit-mode'); attachSelectListeners();
+    }
+  });
+
+  $('undoEditBtn').addEventListener('click', () => {
+    if (!confirm('編集内容を破棄して元のデータに戻しますか？')) return;
+    if (mergedResult?.sysList) {
+      editData = JSON.parse(JSON.stringify(mergedResult.sysList));
+      renderEditTable(editData);
+      $('tableEditHint').textContent='セルをクリックして直接編集。Enterで確定、Escでキャンセル。';
+    }
+  });
+
+  $('dlEditExcelBtn').addEventListener('click', () => {
+    if (!editData.length) return alert('データがありません。');
+    const ws = XLSX.utils.json_to_sheet(editData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'システム設計データ');
+    XLSX.writeFile(wb, `${safeFileName(graphNameOrDefault())}_設計データ.xlsx`);
+  });
+
+  $('dlEditJsonBtn').addEventListener('click', () => {
+    if (!editData.length) return alert('データがありません。');
+    downloadText(`${safeFileName(graphNameOrDefault())}_設計データ_編集済み.json`, JSON.stringify(editData, null, 2), 'application/json');
+  });
+
+  /* ═══════════════════════════════════════════
+     グラフ描画（cytoscape）
+  ═══════════════════════════════════════════ */
+  function buildGraphElements(sysList, plmList) {
+    const elements = [];
+    sysList.forEach((item,idx) => {
+      const reqId = `REQ-${String(item.No||idx+1).padStart(3,'0')}`;
+      elements.push({ data:{ id:reqId, label:`${reqId}\n${normalizeText(item['設計仕様項目'])}`, type:'requirement', detail:item } });
+      matchPlmParts(item, plmList).forEach((plm,pidx) => {
+        const partId = `PART-${String(item.No||idx+1)}-${pidx+1}`;
+        elements.push({ data:{ id:partId, label:`${normalizeText(plm['構成機器名称'])}\n${normalizeText(plm['品目コード'])}`, type:'part', detail:plm } });
+        elements.push({ data:{ id:`${reqId}-${partId}`, source:reqId, target:partId, label:`affects (${plm.confidence.toFixed(2)})`, type:'dependency', confidence:plm.confidence, matchMethod:plm.matchMethod } });
+      });
+    });
+    return elements;
+  }
+
+  function renderGraph(sysList, plmList) {
+    if (cy) cy.destroy();
+    cy = cytoscape({
+      container: $('cy'),
+      elements: buildGraphElements(sysList, plmList),
+      style: [
+        { selector:'node', style:{ label:'data(label)', 'text-valign':'center', 'text-halign':'center', color:'#111827', 'font-size':10, shape:'round-rectangle', width:'label', height:'label', padding:'10px', 'background-color':'#dbeafe', 'border-width':1, 'border-color':'#3b82f6', 'white-space':'pre' } },
+        { selector:'node[type="part"]',        style:{ 'background-color':'#dcfce7', 'border-color':'#22c55e' } },
+        { selector:'node[type="requirement"]', style:{ 'background-color':'#fef3c7', 'border-color':'#f59e0b' } },
+        { selector:'edge', style:{ 'curve-style':'bezier', label:'data(label)', 'font-size':9, 'text-background-color':'#fff', 'text-background-opacity':1, 'text-background-padding':2, 'target-arrow-shape':'triangle' } },
+        { selector:'edge[confidence >= 0.9]',  style:{ width:4, 'line-color':'#16a34a', 'target-arrow-color':'#16a34a' } },
+        { selector:'edge[confidence >= 0.75]', style:{ width:3, 'line-color':'#eab308', 'target-arrow-color':'#eab308' } },
+        { selector:'edge[confidence < 0.75]',  style:{ width:2, 'line-color':'#ef4444', 'target-arrow-color':'#ef4444' } }
+      ],
+      layout:{ name:'cose', animate:true }
+    });
+    cy.on('tap', 'node', evt => { detailArea.textContent = JSON.stringify(evt.target.data('detail'), null, 2); });
+  }
+
+  /* ═══════════════════════════════════════════
+     SVG保存
+  ═══════════════════════════════════════════ */
+  function colorByConf(c) {
+    if (c>=0.9) return {stroke:'#16a34a',fill:'#dcfce7'};
+    if (c>=0.75) return {stroke:'#eab308',fill:'#fef9c3'};
+    return {stroke:'#ef4444',fill:'#fee2e2'};
+  }
+
+  function saveSvgFromGraph() {
+    if (!cy) { alert('グラフがありません。先に読み込み・照合を行ってください。'); return; }
+    const nodes = cy.nodes(), edges = cy.edges();
+    if (!nodes.length) { alert('SVG化するノードがありません。'); return; }
+    const reqNodes = nodes.filter(n=>n.data('type')==='requirement');
+    const partNodes = nodes.filter(n=>n.data('type')==='part');
+    const positions = new Map();
+    const gapY=120, startY=100;
+    reqNodes.forEach((n,i)=>positions.set(n.id(),{x:260, y:startY+i*gapY}));
+    partNodes.forEach((n,i)=>positions.set(n.id(),{x:980, y:startY+i*gapY}));
+    const svgH = Math.max(1000, Math.max(reqNodes.length, partNodes.length)*gapY+200);
+    let svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="${svgH}" viewBox="0 0 1800 ${svgH}">\n`;
+    svg += `<rect x="0" y="0" width="100%" height="100%" fill="#ffffff"/>\n`;
+    svg += `<defs>
+      <marker id="ag" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#16a34a"/></marker>
+      <marker id="ay" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#eab308"/></marker>
+      <marker id="ar" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#ef4444"/></marker>
+    </defs>\n`;
+    edges.forEach(edge => {
+      const s=positions.get(edge.data('source')), t=positions.get(edge.data('target'));
+      if (!s||!t) return;
+      const c=edge.data('confidence')||0, col=colorByConf(c);
+      const mk=c>=0.9?'ag':c>=0.75?'ay':'ar';
+      svg+=`<path d="M ${s.x} ${s.y} Q ${(s.x+t.x)/2} ${(s.y+t.y)/2-30} ${t.x} ${t.y}" fill="none" stroke="${col.stroke}" stroke-width="${c>=0.9?4:c>=0.75?3:2}" marker-end="url(#${mk})"/>\n`;
+    });
+    const drawNode=(n,x,y)=>{
+      const lines=String(n.data('label')||'').split('\n');
+      const type=n.data('type');
+      const fill=type==='part'?'#dcfce7':'#fef3c7', stroke=type==='part'?'#22c55e':'#f59e0b';
+      svg+=`<rect x="${x-120}" y="${y-32}" rx="12" ry="12" width="240" height="64" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>\n`;
+      svg+=`<text x="${x}" y="${y-8}" text-anchor="middle" font-family="Arial,Meiryo,sans-serif" font-size="12" fill="#111827">${escapeXml(lines[0]||'')}</text>\n`;
+      if (lines[1]) svg+=`<text x="${x}" y="${y+12}" text-anchor="middle" font-family="Arial,Meiryo,sans-serif" font-size="11" fill="#111827">${escapeXml(lines[1])}</text>\n`;
+    };
+    reqNodes.forEach(n=>{const p=positions.get(n.id());drawNode(n,p.x,p.y);});
+    partNodes.forEach(n=>{const p=positions.get(n.id());drawNode(n,p.x,p.y);});
+    svg += `</svg>\n`;
+    const name = safeFileName(graphNameOrDefault());
+    downloadText(`${name}.svg`, svg, 'image/svg+xml');
+    statusEl.textContent = `SVGを保存しました: ${name}.svg`;
+  }
+
+  /* ═══════════════════════════════════════════
+     読込・照合
+  ═══════════════════════════════════════════ */
+  function updateLoadButton() { loadBtn.disabled = !(plmFile.files.length && sysFile.files.length); }
+  plmFile.addEventListener('change', updateLoadButton);
+  sysFile.addEventListener('change', updateLoadButton);
+
+  loadBtn.addEventListener('click', async () => {
+    try {
+      statusEl.textContent = '読み込み中...';
+      plmData = await readJsonFile(plmFile.files[0]);
+      sysData = await readJsonFile(sysFile.files[0]);
+      const plmList = Array.isArray(plmData) ? plmData : (plmData.items||[]);
+      const sysList = Array.isArray(sysData) ? sysData : (sysData.items||[]);
+      const {nodes, edges} = getGraphData(sysList, plmList);
+
+      mergedResult = {
+        graph_name: graphNameOrDefault(),
+        graph_id: `KG-${Date.now()}`,
+        created_at: new Date().toISOString(),
+        metadata: { plmCount:plmList.length, sysCount:sysList.length },
+        nodes, edges,
+        sysml_text: toSysmlText(sysList, plmList),
+        sysList, plmList
+      };
+
+      outputArea.value = mergedResult.sysml_text;
+      resultArea.innerHTML = summarize(sysList, plmList);
+      resultArea.style.display = 'block';
+
+      // 詳細テーブル
+      detailRows = buildDetailRows(sysList, plmList);
+      renderDetailTableFull();
+      $('detailEditHint').textContent = 'フィルタ適用後、ナレッジグラフへ反映されます。';
+      dlDetailExcelBtn.disabled = false;
+
+      // 表形式編集タブ用データをセット
+      editData = JSON.parse(JSON.stringify(sysList));
+      renderEditTable(editData);
+      $('tableEditHint').textContent = '行をクリックで選択/解除できます。';
+
+      renderGraph(sysList, plmList);
+
+      [downloadBtn, downloadJsonBtn, downloadExcelBtn, saveGraphBtn, saveSvgBtn, dlDetailExcelBtn]
+        .forEach(b => b.disabled=false);
+      statusEl.textContent = '読み込み・照合・グラフ表示が完了しました。';
+    } catch(err) {
+      console.error(err);
+      statusEl.textContent = 'エラー: JSONの読み込みに失敗しました。';
+      alert('JSONの読み込みに失敗しました。形式を確認してください。');
+    }
+  });
+
+  saveGraphBtn.addEventListener('click', () => {
+    if (!mergedResult) return;
+    const name = safeFileName(graphNameOrDefault());
+    downloadText(`${name}.json`, JSON.stringify(mergedResult, null, 2), 'application/json');
+    statusEl.textContent = `グラフを保存しました: ${name}.json`;
+  });
+
+  saveSvgBtn.addEventListener('click', saveSvgFromGraph);
+
+  loadGraphBtn.addEventListener('click', () => graphLoadFile.click());
+  graphLoadFile.addEventListener('change', async () => {
+    try {
+      const loaded = await readJsonFile(graphLoadFile.files[0]);
+      mergedResult = loaded;
+      outputArea.value = loaded.sysml_text || '';
+      resultArea.innerHTML = `<ul>
+        <li>グラフ名: ${escapeHtml(normalizeText(loaded.graph_name))}</li>
+        <li>graph_id: ${escapeHtml(normalizeText(loaded.graph_id))}</li>
+        <li>nodes: ${(loaded.nodes||[]).length}</li>
+        <li>edges: ${(loaded.edges||[]).length}</li>
+      </ul>`;
+      resultArea.style.display='block';
+      if (loaded.sysList) {
+        editData = JSON.parse(JSON.stringify(loaded.sysList));
+        renderEditTable(editData);
+      }
+      if (loaded.sysList && loaded.plmList) {
+        detailRows = buildDetailRows(loaded.sysList, loaded.plmList);
+        renderDetailTableFull();
+        dlDetailExcelBtn.disabled = false;
+      } else {
+        detailTableHead.innerHTML='';
+        detailTableBody.innerHTML='<tr><td>保存済みグラフを読み込みました。元のPLM/設計データを再読み込みすると再照合できます。</td></tr>';
+      }
+      [downloadBtn, downloadJsonBtn, downloadExcelBtn, saveGraphBtn, dlDetailExcelBtn].forEach(b=>b.disabled=false);
+      saveSvgBtn.disabled = true;
+      statusEl.textContent = '保存済みグラフを読み込みました。';
+    } catch(err) {
+      console.error(err);
+      alert('保存済みグラフの読み込みに失敗しました。');
+    }
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    if (!mergedResult) return;
+    const name = safeFileName(graphNameOrDefault());
+    downloadText(`${name}.sysml`, mergedResult.sysml_text, 'text/plain;charset=utf-8');
+  });
+  downloadJsonBtn.addEventListener('click', () => {
+    if (!mergedResult) return;
+    const name = safeFileName(graphNameOrDefault());
+    downloadText(`${name}_traceability.json`, JSON.stringify(mergedResult, null, 2), 'application/json');
+  });
+  downloadExcelBtn.addEventListener('click', () => {
+    if (!mergedResult) return;
+    dlDetailExcelBtn.click();
+  });
+
+  // 初期表示
+  renderLogicUI();
+</script>
+</body>
+</html>
