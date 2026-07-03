@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仕様書JSON 校正ツール</title>
+<style>
+  :root{
+    --paper:#ffffff;
+    --desk:#e8e6e1;
+    --ink:#1a1a1a;
+    --indigo:#22436b;      /* 章見出し・ツール基調（藍） */
+    --shu:#b93a2b;         /* 朱入れ（編集）アクセント */
+    --shu-soft:#fbeeec;
+    --line:#c9c5bd;
+    --chrome-bg:#f6f5f2;
+    --mono:"Consolas","Menlo",monospace;
+    --mincho:"Yu Mincho","YuMincho","Hiragino Mincho ProN","Noto Serif JP","MS Mincho",serif;
+    --gothic:"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP","Meiryo",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    background:var(--desk);
+    font-family:var(--gothic);
+    color:var(--ink);
+    min-height:100vh;
+  }
+
+  /* ===== ツールバー ===== */
+  header{
+    position:sticky;top:0;z-index:50;
+    background:var(--chrome-bg);
+    border-bottom:1px solid var(--line);
+    padding:10px 20px;
+    display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  }
+  header .brand{
+    font-family:var(--mincho);
+    font-size:16px;font-weight:700;color:var(--indigo);
+    letter-spacing:.14em;
+    padding-right:14px;border-right:1px solid var(--line);
+  }
+  .btn{
+    appearance:none;border:1px solid var(--line);background:#fff;
+    padding:7px 14px;border-radius:4px;font-size:13px;cursor:pointer;
+    font-family:var(--gothic);color:var(--ink);
+    transition:background .15s,border-color .15s;
+  }
+  .btn:hover{background:#efede8;}
+  .btn:focus-visible{outline:2px solid var(--indigo);outline-offset:2px;}
+  .btn.primary{background:var(--indigo);border-color:var(--indigo);color:#fff;}
+  .btn.primary:hover{background:#183253;}
+  .btn.ghost-shu{border-color:var(--shu);color:var(--shu);background:#fff;}
+  .btn.ghost-shu:hover{background:var(--shu-soft);}
+  .btn:disabled{opacity:.45;cursor:not-allowed;}
+  #profile-select{
+    border:1px solid var(--line);background:#fff;border-radius:4px;
+    padding:6px 8px;font-size:12.5px;font-family:var(--gothic);max-width:200px;color:var(--ink);
+  }
+  #profile-select:focus-visible{outline:2px solid var(--indigo);outline-offset:2px;}
+  #tmpl-link{color:var(--indigo);}
+  .spacer{flex:1;}
+  .status{font-size:12px;color:#666;}
+  .status b{color:var(--indigo);}
+  .mode-pill{
+    font-size:12px;padding:4px 10px;border-radius:999px;
+    background:#e3e8ef;color:var(--indigo);font-weight:600;letter-spacing:.05em;
+  }
+  .mode-pill.editing{background:var(--shu-soft);color:var(--shu);}
+
+  /* ===== ドロップゾーン（初期画面） ===== */
+  #dropzone{
+    max-width:760px;margin:60px auto;background:var(--paper);
+    border:2px dashed var(--line);border-radius:8px;
+    padding:70px 40px;text-align:center;cursor:pointer;
+    transition:border-color .2s,background .2s;
+  }
+  #dropzone.dragover{border-color:var(--indigo);background:#f0f4fa;}
+  #dropzone h2{font-family:var(--mincho);color:var(--indigo);letter-spacing:.1em;margin-bottom:12px;}
+  #dropzone p{color:#666;font-size:14px;line-height:1.9;}
+  #dropzone .sub{font-size:12px;color:#999;margin-top:16px;}
+
+  /* ===== 用紙 ===== */
+  #paper-wrap{max-width:900px;margin:28px auto 80px;padding:0 16px;display:none;}
+  #paper{
+    background:var(--paper);
+    box-shadow:0 2px 14px rgba(0,0,0,.12);
+    padding:64px 72px 80px;
+    font-family:var(--mincho);
+    line-height:2.0;
+    font-size:15px;
+  }
+  .meta-line{
+    font-family:var(--mono);font-size:11px;color:#888;
+    text-align:right;margin-bottom:28px;border-bottom:1px solid #eee;padding-bottom:8px;
+  }
+  .chapter-head{text-align:center;margin-bottom:48px;}
+  .chapter-head .num{
+    font-size:20px;letter-spacing:.35em;color:var(--ink);font-weight:700;
+  }
+  .chapter-head .title{
+    font-size:26px;letter-spacing:.3em;font-weight:700;margin-top:6px;color:var(--ink);
+  }
+  .section{margin-bottom:40px;}
+  .section-head{
+    font-weight:700;font-size:16.5px;letter-spacing:.06em;
+    border-left:5px solid var(--indigo);
+    padding-left:12px;margin-bottom:14px;
+    display:flex;align-items:baseline;gap:.8em;flex-wrap:wrap;
+  }
+  .block-text{margin:0 0 12px;text-indent:1em;text-align:justify;white-space:pre-wrap;}
+  .block-list{margin:0 0 14px 2.2em;}
+  .block-list li{margin-bottom:4px;}
+  .block-table{width:100%;border-collapse:collapse;margin:6px 0 18px;font-size:13.5px;line-height:1.7;}
+  .block-table th,.block-table td{
+    border:1px solid var(--ink);padding:6px 10px;vertical-align:top;
+  }
+  .block-table th{background:#eef1f5;font-weight:700;text-align:center;}
+  .unknown{color:var(--shu);background:var(--shu-soft);padding:0 4px;border-radius:2px;font-size:.9em;}
+
+  /* ===== 編集モード ===== */
+  body.editing #paper{outline:2px solid var(--shu);outline-offset:6px;}
+  .edit-input,.edit-textarea{
+    font-family:var(--mincho);font-size:inherit;line-height:1.8;
+    width:100%;border:1px solid #d8b3ad;border-radius:3px;
+    padding:6px 8px;background:#fffdfc;color:var(--ink);
+  }
+  .edit-input:focus,.edit-textarea:focus{outline:2px solid var(--shu);outline-offset:1px;}
+  .edit-textarea{resize:vertical;min-height:64px;}
+  .edit-inline{width:auto;display:inline-block;}
+  .head-edit{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;}
+  .head-edit .edit-input{max-width:280px;text-align:center;}
+
+  .block{position:relative;}
+  body.editing .block{
+    border:1px dashed #e3c4bf;border-radius:4px;
+    padding:10px 10px 10px 12px;margin-bottom:14px;background:#fffefd;
+  }
+  .block-tools{
+    display:none;gap:4px;position:absolute;top:6px;right:6px;
+    font-family:var(--gothic);
+  }
+  body.editing .block-tools{display:flex;}
+  .tool-btn{
+    border:1px solid var(--line);background:#fff;border-radius:3px;
+    font-size:11px;padding:2px 7px;cursor:pointer;color:#555;
+  }
+  .tool-btn:hover{background:var(--shu-soft);border-color:var(--shu);color:var(--shu);}
+  .tool-btn.danger{color:var(--shu);}
+  .block-label{
+    display:none;font-family:var(--gothic);font-size:10px;color:#b08680;
+    letter-spacing:.1em;margin-bottom:4px;
+  }
+  body.editing .block-label{display:block;}
+
+  .add-bar{display:none;gap:8px;margin:6px 0 22px;font-family:var(--gothic);flex-wrap:wrap;}
+  body.editing .add-bar{display:flex;}
+  .add-bar .tool-btn{padding:4px 10px;}
+
+  .section-tools{display:none;gap:6px;margin-left:auto;font-family:var(--gothic);}
+  body.editing .section-tools{display:flex;}
+
+  #add-section-bar{display:none;text-align:center;margin-top:30px;font-family:var(--gothic);}
+  body.editing #add-section-bar{display:block;}
+
+  /* リスト・表の編集列 */
+  .list-edit-row,.table-edit-cellrow{display:flex;gap:6px;margin-bottom:6px;align-items:flex-start;}
+  .list-edit-row .edit-input{flex:1;}
+  .table-edit{width:100%;border-collapse:collapse;margin-bottom:8px;}
+  .table-edit th,.table-edit td{border:1px solid #d8b3ad;padding:3px;}
+  .table-edit input{
+    width:100%;border:none;background:transparent;font-family:var(--mincho);
+    font-size:13px;padding:4px;
+  }
+  .table-edit input:focus{outline:2px solid var(--shu);}
+  .table-edit th{background:var(--shu-soft);}
+  .table-row-tools{white-space:nowrap;border:none !important;background:none !important;}
+
+  /* ===== PDF照合結果 ===== */
+  .match-badge{
+    font-family:var(--gothic);font-size:10.5px;padding:1px 8px;border-radius:999px;
+    margin-left:8px;vertical-align:middle;letter-spacing:.04em;white-space:nowrap;
+    display:inline-block;line-height:1.7;
+  }
+  .match-badge.ok{background:#e3f1e7;color:#2e7d46;}
+  .match-badge.warn{background:#fdf3e0;color:#a06a10;}
+  .match-badge.miss,.match-badge.short{background:var(--shu-soft);color:var(--shu);}
+  body.editing .match-badge{display:none;}
+  td.cell-warn,th.cell-warn{background:#fdf3e0 !important;}
+  td.cell-miss,th.cell-miss{background:var(--shu-soft) !important;}
+  #match-summary{
+    font-family:var(--gothic);border:1px solid var(--line);background:#f8f7f4;
+    border-radius:6px;padding:14px 18px;margin-bottom:36px;font-size:13px;line-height:1.9;
+  }
+  #match-summary h3{font-size:13px;color:var(--indigo);letter-spacing:.08em;margin-bottom:6px;}
+  #match-summary .counts{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:4px;}
+  #match-summary .counts .match-badge{margin-left:0;}
+  #match-summary .note{color:#777;font-size:11.5px;margin-top:6px;}
+
+  .toast{
+    position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+    background:var(--indigo);color:#fff;padding:10px 22px;border-radius:6px;
+    font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.25);
+    opacity:0;pointer-events:none;transition:opacity .25s;z-index:100;
+  }
+  .toast.show{opacity:1;}
+  .toast.error{background:var(--shu);}
+
+  @media (max-width:640px){
+    #paper{padding:32px 20px 48px;font-size:14px;}
+    header{padding:8px 12px;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="brand">仕様書JSON 校正</span>
+  <select id="profile-select" title="適用する様式プロファイル"></select>
+  <button class="btn" id="btn-profile" title="様式定義ファイル（JSON）を登録">様式登録</button>
+  <input type="file" id="profile-input" accept=".json,application/json" hidden>
+  <select id="profile-select" title="適用する様式プロファイル"></select>
+  <button class="btn" id="btn-profile">様式登録</button>
+  <button class="btn primary" id="btn-open">JSONを開く</button>
+  <button class="btn" id="btn-gen">PDFからJSON生成</button>
+  <button class="btn" id="btn-sample">サンプル表示</button>
+  <button class="btn" id="btn-pdf" disabled>PDFと照合</button>
+  <span class="spacer"></span>
+  <span class="mode-pill" id="mode-pill">閲覧モード</span>
+  <button class="btn ghost-shu" id="btn-edit" disabled>朱入れ（編集）</button>
+  <button class="btn" id="btn-report" disabled>照合レポート</button>
+  <button class="btn" id="btn-revert" disabled>読込時に戻す</button>
+  <button class="btn primary" id="btn-export" disabled>JSONを出力</button>
+  <input type="file" id="file-input" accept=".json,application/json" hidden>
+  <input type="file" id="pdf-input" accept=".pdf,application/pdf" hidden>
+  <input type="file" id="gen-input" accept=".pdf,application/pdf" hidden>
+</header>
+
+<div id="dropzone" role="button" tabindex="0" aria-label="JSONファイルを選択">
+  <h2>JSONファイルを読み込む</h2>
+  <p>ここにファイルをドラッグ＆ドロップ、またはクリックして選択してください。<br>
+  PDFから抽出した章データ（file_name / chapter_number / chapter_title / sections）を<br>
+  元のPDFに近い様式で表示します。</p>
+  <p class="sub">読み込み後、「朱入れ（編集）」で内容を修正し、「JSONを出力」で保存できます。<br>
+  JSONがまだ無い場合は、上部の「PDFからJSON生成」でPDFから直接下書きを自動生成できます（自動抽出のため要確認）。<br>
+  異なる様式を扱う場合は「様式登録」で様式定義ファイルを登録してください。
+  <a href="#" id="tmpl-link">様式定義ファイルの雛形をダウンロード</a></p>
+</div>
+
+<div id="paper-wrap">
+  <div id="paper"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/* ================= 状態 ================= */
+let data = null;          // 現在の編集対象
+let original = null;      // 読込時のスナップショット
+let editing = false;
+
+const $ = (sel) => document.querySelector(sel);
+const paper = $("#paper");
+
+/* ================= ユーティリティ ================= */
+function deepCopy(o){ return JSON.parse(JSON.stringify(o)); }
+
+function toast(msg, isError){
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.toggle("error", !!isError);
+  t.classList.add("show");
+  clearTimeout(toast._tm);
+  toast._tm = setTimeout(()=>t.classList.remove("show"), 2600);
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
+}
+
+function renderValue(s){
+  const str = String(s ?? "");
+  if(str === "Unknown"){
+    return '<span class="unknown" title="抽出できなかった項目">Unknown</span>';
+  }
+  return escapeHtml(str);
+}
+
+/* ================= 様式プロファイル ================= */
+const DEFAULT_PROFILE = {
+  profile_name: "標準（章・節様式）",
+  display: {
+    meta_field: "file_name",
+    doc_fields: [
+      {field:"chapter_number", label:"章番号（例: 第1章）", style:"doc_number"},
+      {field:"chapter_title",  label:"章タイトル",          style:"doc_title"}
+    ],
+    sections_field: "sections",
+    section_number_field: "section_number",
+    section_title_field: "section_title",
+    content_field: "content"
+  },
+  extraction: {
+    doc_heading: {
+      pattern: "^(第[\\s　]*[0-9０-９一二三四五六七八九十百]+[\\s　]*[章編])[\\s　]*(.*)$",
+      fields: ["chapter_number", "chapter_title"]
+    },
+    section_heading: {
+      pattern: "^([0-9０-９]+(?:[.．][0-9０-９]+)+[.．]?|[0-9０-９]+[.．])[\\s　]*(.+)$",
+      fields: ["section_number", "section_title"],
+      max_title_length: 40
+    },
+    list_marker_pattern: "^(?:[・●○◎■□▪※＊*†‣▶►－‐–—]|[（(][0-9０-９a-zａ-ｚア-ヴｱ-ﾝ一二三四五六七八九十]+[)）]|[0-9０-９]+[)）]|[①-⑳]|[ア-ヴ][.．)）])[\\s　]*",
+    unknown_value: "Unknown"
+  },
+  schema: null
+};
+let profiles = [DEFAULT_PROFILE];
+let activeProfile = DEFAULT_PROFILE;
+const D = () => activeProfile.display;
+const getSecs = () => data[D().sections_field];
+const secContent = (sec) => sec[D().content_field];
+
+/* 様式定義ファイル自体の検証 */
+function validateProfile(p){
+  const errs = [];
+  if(typeof p !== "object" || p === null || Array.isArray(p))
+    return ["様式定義がオブジェクトではありません。"];
+  if(typeof p.profile_name !== "string" || !p.profile_name.trim())
+    errs.push("profile_name（様式名）が必要です。");
+  const d = p.display;
+  if(typeof d !== "object" || d === null){
+    errs.push("display（表示定義）が必要です。");
+    return errs;
+  }
+  for(const k of ["sections_field","section_number_field","section_title_field","content_field"]){
+    if(typeof d[k] !== "string" || !d[k]) errs.push(`display.${k}（フィールド名）が必要です。`);
+  }
+  if(!Array.isArray(d.doc_fields) || d.doc_fields.length === 0 ||
+     d.doc_fields.some(f => typeof f !== "object" || typeof f.field !== "string"))
+    errs.push("display.doc_fields は {field, label, style} オブジェクトの配列（1件以上）である必要があります。");
+  if(d.meta_field !== undefined && typeof d.meta_field !== "string")
+    errs.push("display.meta_field は文字列で指定してください。");
+  const ex = p.extraction;
+  if(ex !== undefined && ex !== null){
+    for(const key of ["doc_heading", "section_heading"]){
+      const h = ex[key];
+      if(h !== undefined && h !== null){
+        if(typeof h.pattern !== "string" || !Array.isArray(h.fields)){
+          errs.push(`extraction.${key} には pattern（正規表現文字列）と fields（配列）が必要です。`);
+        }else{
+          try{ new RegExp(h.pattern); }
+          catch(e){ errs.push(`extraction.${key}.pattern が正規表現として不正です: ${e.message}`); }
+        }
+      }
+    }
+    if(ex.list_marker_pattern !== undefined){
+      try{ new RegExp(ex.list_marker_pattern); }
+      catch(e){ errs.push("extraction.list_marker_pattern が正規表現として不正です: " + e.message); }
+    }
+  }
+  return errs;
+}
+
+/* JSON Schema サブセット検証（type/properties/required/items/enum/oneOf/anyOf に対応。
+   $ref, allOf 等は未対応で無視される） */
+function validateSchema(val, sch, path){
+  const errs = [];
+  if(!sch || typeof sch !== "object") return errs;
+  if(Array.isArray(sch.oneOf) || Array.isArray(sch.anyOf)){
+    const branches = sch.oneOf || sch.anyOf;
+    if(!branches.some(s => validateSchema(val, s, path).length === 0))
+      errs.push(`${path}: いずれの形式にも一致しません。`);
+    return errs;
+  }
+  if(Array.isArray(sch.enum) && !sch.enum.includes(val))
+    errs.push(`${path}: 許可された値ではありません。`);
+  if(sch.type){
+    const t = Array.isArray(val) ? "array" : val === null ? "null" : typeof val;
+    const want = [].concat(sch.type);
+    const okT = want.some(w => w === t || (w === "integer" && t === "number" && Number.isInteger(val)));
+    if(!okT){ errs.push(`${path}: 型が ${want.join("/")} ではありません。`); return errs; }
+  }
+  if(sch.properties && typeof val === "object" && val !== null && !Array.isArray(val)){
+    (sch.required || []).forEach(k => {
+      if(!(k in val)) errs.push(`${path}.${k}: 必須項目がありません。`);
+    });
+    for(const k of Object.keys(sch.properties)){
+      if(k in val) errs.push(...validateSchema(val[k], sch.properties[k], path + "." + k));
+    }
+  }
+  if(sch.items && Array.isArray(val)){
+    val.forEach((v, i) => errs.push(...validateSchema(v, sch.items, `${path}[${i}]`)));
+  }
+  return errs;
+}
+
+/* ================= データ検証（プロファイル駆動） ================= */
+function validate(obj){
+  return validateAgainst(obj, activeProfile);
+}
+
+function validateAgainst(obj, prof){
+  const d = prof.display;
+  const errs = [];
+  if(typeof obj !== "object" || obj === null || Array.isArray(obj)){
+    return ["ルートがオブジェクトではありません。"];
+  }
+  if(d.meta_field && typeof obj[d.meta_field] !== "string")
+    errs.push(`"${d.meta_field}" が文字列ではありません。`);
+  d.doc_fields.forEach(f => {
+    if(typeof obj[f.field] !== "string") errs.push(`"${f.field}" が文字列ではありません。`);
+  });
+  const secs = obj[d.sections_field];
+  if(!Array.isArray(secs)){
+    errs.push(`"${d.sections_field}" が配列ではありません。`);
+    return errs;
+  }
+  secs.forEach((sec, i)=>{
+    const p = `${d.sections_field}[${i}]`;
+    if(typeof sec !== "object" || sec === null){ errs.push(`${p} がオブジェクトではありません。`); return; }
+    if(typeof sec[d.section_number_field] !== "string") errs.push(`${p}.${d.section_number_field} が文字列ではありません。`);
+    if(typeof sec[d.section_title_field] !== "string") errs.push(`${p}.${d.section_title_field} が文字列ではありません。`);
+    const content = sec[d.content_field];
+    if(!Array.isArray(content)){ errs.push(`${p}.${d.content_field} が配列ではありません。`); return; }
+    content.forEach((c, j)=>{
+      const q = `${p}.${d.content_field}[${j}]`;
+      if(typeof c === "string") return;
+      if(typeof c === "object" && c !== null){
+        if(c.type === "list"){
+          if(!Array.isArray(c.items) || !c.items.every(x=>typeof x==="string"))
+            errs.push(`${q} (list) の items が文字列配列ではありません。`);
+          return;
+        }
+        if(c.type === "table"){
+          if(!Array.isArray(c.headers) || !c.headers.every(x=>typeof x==="string"))
+            errs.push(`${q} (table) の headers が文字列配列ではありません。`);
+          if(!Array.isArray(c.rows) || !c.rows.every(r=>Array.isArray(r) && r.every(x=>typeof x==="string")))
+            errs.push(`${q} (table) の rows が文字列の二次元配列ではありません。`);
+          return;
+        }
+      }
+      errs.push(`${q} の形式が不正です（文字列 / list / table のいずれかである必要があります）。`);
+    });
+  });
+  /* 登録スキーマによる追加検証（サブセット） */
+  if(prof.schema){
+    try{ errs.push(...validateSchema(obj, prof.schema, "$")); }
+    catch(e){ console.warn("スキーマ追加検証をスキップしました:", e); }
+  }
+  return errs;
+}
+
+/* ================= 読み込み ================= */
+function loadJsonText(text, name){
+  let obj;
+  try{ obj = JSON.parse(text); }
+  catch(e){ toast("JSONの解析に失敗しました: " + e.message, true); return; }
+  let errs = validate(obj);
+  if(errs.length){
+    /* 現在の様式に合わない場合、登録済みの他の様式で自動判別 */
+    const alt = profiles.find(p => p !== activeProfile && validateAgainst(obj, p).length === 0);
+    if(alt){
+      setActiveProfile(alt);
+      errs = [];
+    }else{
+      toast(`様式「${activeProfile.profile_name}」の検証エラー（${errs.length}件）: ${errs[0]}`, true);
+      console.warn("検証エラー:", errs);
+      return;
+    }
+  }
+  data = obj;
+  original = deepCopy(obj);
+  editing = false;
+  matchResults = null;
+  pdfTextCache = null;
+  pdfInfo = null;
+  $("#dropzone").style.display = "none";
+  $("#paper-wrap").style.display = "block";
+  updateChrome();
+  render();
+  toast((name ? name + " を" : "") + `読み込みました（様式: ${activeProfile.profile_name}）。`);
+}
+
+function handleFile(file){
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => loadJsonText(reader.result, file.name);
+  reader.onerror = () => toast("ファイルの読み込みに失敗しました。", true);
+  reader.readAsText(file, "UTF-8");
+}
+
+/* ================= 描画 ================= */
+function render(){
+  if(!data) return;
+  document.body.classList.toggle("editing", editing);
+  paper.innerHTML = "";
+
+  /* メタ行 */
+  if(D().meta_field){
+    const mf = D().meta_field;
+    const meta = document.createElement("div");
+    meta.className = "meta-line";
+    if(editing){
+      meta.innerHTML = escapeHtml(mf) + ': ';
+      const inp = mkInput(data[mf], v => data[mf] = v);
+      inp.classList.add("edit-inline");
+      inp.style.maxWidth = "320px";
+      inp.style.fontFamily = "var(--mono)";
+      inp.style.fontSize = "11px";
+      meta.appendChild(inp);
+    }else{
+      meta.innerHTML = escapeHtml(mf) + ": " + renderValue(data[mf]);
+    }
+    paper.appendChild(meta);
+  }
+
+  /* PDF照合サマリー */
+  const summary = buildSummary();
+  if(summary) paper.appendChild(summary);
+
+  /* 文書見出し（プロファイルのdoc_fields定義に従う） */
+  const head = document.createElement("div");
+  head.className = "chapter-head";
+  if(editing){
+    const wrap = document.createElement("div");
+    wrap.className = "head-edit";
+    D().doc_fields.forEach(f => {
+      const inp = mkInput(data[f.field], v => data[f.field] = v);
+      inp.placeholder = f.label || f.field;
+      if(f.style !== "doc_number") inp.style.fontSize = "20px";
+      wrap.appendChild(inp);
+    });
+    head.appendChild(wrap);
+  }else{
+    D().doc_fields.forEach(f => {
+      const div = document.createElement("div");
+      div.className = f.style === "doc_number" ? "num" : "title";
+      div.innerHTML = renderValue(data[f.field]);
+      head.appendChild(div);
+    });
+    const bd = badgeFor("chapter");
+    if(bd) head.appendChild(bd);
+  }
+  paper.appendChild(head);
+
+  /* セクション */
+  getSecs().forEach((sec, si) => paper.appendChild(renderSection(sec, si)));
+
+  /* セクション追加 */
+  const addSec = document.createElement("div");
+  addSec.id = "add-section-bar";
+  const b = document.createElement("button");
+  b.className = "btn ghost-shu";
+  b.textContent = "＋ セクションを追加";
+  b.onclick = () => {
+    const d = D();
+    getSecs().push({
+      [d.section_number_field]: "",
+      [d.section_title_field]: "",
+      [d.content_field]: [""]
+    });
+    render();
+  };
+  addSec.appendChild(b);
+  paper.appendChild(addSec);
+}
+
+function renderSection(sec, si){
+  const d = D();
+  const content = secContent(sec);
+  const el = document.createElement("section");
+  el.className = "section";
+
+  const head = document.createElement("div");
+  head.className = "section-head";
+  if(editing){
+    const n = mkInput(sec[d.section_number_field], v => sec[d.section_number_field] = v);
+    n.placeholder = "番号（例: 1.1）";
+    n.classList.add("edit-inline"); n.style.maxWidth = "110px";
+    const t = mkInput(sec[d.section_title_field], v => sec[d.section_title_field] = v);
+    t.placeholder = "セクションタイトル";
+    t.classList.add("edit-inline"); t.style.flex = "1"; t.style.minWidth = "180px";
+    head.appendChild(n); head.appendChild(t);
+
+    const tools = document.createElement("div");
+    tools.className = "section-tools";
+    tools.appendChild(mkTool("↑", "上へ移動", ()=>{ moveItem(getSecs(), si, -1); render(); }, si===0));
+    tools.appendChild(mkTool("↓", "下へ移動", ()=>{ moveItem(getSecs(), si, +1); render(); }, si===getSecs().length-1));
+    tools.appendChild(mkTool("セクション削除", "このセクションを削除", ()=>{
+      if(confirm(`セクション「${sec[d.section_number_field]} ${sec[d.section_title_field]}」を削除しますか？`)){
+        getSecs().splice(si,1); render();
+      }
+    }, false, true));
+    head.appendChild(tools);
+  }else{
+    head.innerHTML =
+      "<span>" + renderValue(sec[d.section_number_field]) + "</span><span>" + renderValue(sec[d.section_title_field]) + "</span>";
+    const bd = badgeFor(`s${si}`);
+    if(bd) head.appendChild(bd);
+  }
+  el.appendChild(head);
+
+  content.forEach((c, ci) => el.appendChild(renderBlock(sec, c, ci, si)));
+
+  /* ブロック追加バー */
+  const bar = document.createElement("div");
+  bar.className = "add-bar";
+  bar.appendChild(mkTool("＋ テキスト", "", ()=>{ content.push(""); render(); }));
+  bar.appendChild(mkTool("＋ 箇条書き", "", ()=>{ content.push({type:"list", items:[""]}); render(); }));
+  bar.appendChild(mkTool("＋ 表", "", ()=>{ content.push({type:"table", headers:["",""], rows:[["",""]]}); render(); }));
+  el.appendChild(bar);
+  return el;
+}
+
+function renderBlock(sec, c, ci, si){
+  const wrap = document.createElement("div");
+  wrap.className = "block";
+
+  if(editing){
+    const label = document.createElement("div");
+    label.className = "block-label";
+    label.textContent =
+      typeof c === "string" ? "テキスト" : (c.type === "list" ? "箇条書きリスト" : "表");
+    wrap.appendChild(label);
+
+    const tools = document.createElement("div");
+    tools.className = "block-tools";
+    tools.appendChild(mkTool("↑","上へ", ()=>{ moveItem(secContent(sec), ci, -1); render(); }, ci===0));
+    tools.appendChild(mkTool("↓","下へ", ()=>{ moveItem(secContent(sec), ci, +1); render(); }, ci===secContent(sec).length-1));
+    tools.appendChild(mkTool("削除","このブロックを削除", ()=>{
+      if(confirm("このブロックを削除しますか？")){ secContent(sec).splice(ci,1); render(); }
+    }, false, true));
+    wrap.appendChild(tools);
+  }
+
+  if(typeof c === "string"){
+    if(editing){
+      const ta = document.createElement("textarea");
+      ta.className = "edit-textarea";
+      ta.value = c;
+      ta.oninput = () => { secContent(sec)[ci] = ta.value; };
+      wrap.appendChild(ta);
+    }else{
+      const p = document.createElement("p");
+      p.className = "block-text";
+      p.innerHTML = renderValue(c);
+      const bd = badgeFor(`b${si}:${ci}`);
+      if(bd) p.appendChild(bd);
+      wrap.appendChild(p);
+    }
+  }else if(c.type === "list"){
+    if(editing){
+      c.items.forEach((it, ii)=>{
+        const row = document.createElement("div");
+        row.className = "list-edit-row";
+        const inp = mkInput(it, v => c.items[ii] = v);
+        row.appendChild(inp);
+        row.appendChild(mkTool("×","項目を削除", ()=>{
+          c.items.splice(ii,1);
+          if(c.items.length===0) c.items.push("");
+          render();
+        }, false, true));
+        wrap.appendChild(row);
+      });
+      wrap.appendChild(mkTool("＋ 項目追加","", ()=>{ c.items.push(""); render(); }));
+    }else{
+      const ul = document.createElement("ul");
+      ul.className = "block-list";
+      c.items.forEach((it, ii)=>{
+        const li = document.createElement("li");
+        li.innerHTML = renderValue(it);
+        const bd = badgeFor(`b${si}:${ci}:i${ii}`);
+        if(bd) li.appendChild(bd);
+        ul.appendChild(li);
+      });
+      wrap.appendChild(ul);
+    }
+  }else if(c.type === "table"){
+    if(editing){
+      wrap.appendChild(renderTableEdit(c));
+    }else{
+      const stats = tableStats(si, ci, c);
+      if(stats && stats.bad > 0){
+        const b = document.createElement("span");
+        b.className = "match-badge " + (stats.miss > 0 ? "miss" : "warn");
+        b.style.marginLeft = "0";
+        b.textContent = `表：PDFと不一致のセル ${stats.bad}件`;
+        wrap.appendChild(b);
+      }
+      const tbl = document.createElement("table");
+      tbl.className = "block-table";
+      const thead = document.createElement("thead");
+      const trh = document.createElement("tr");
+      c.headers.forEach((h, hi)=>{
+        const th = document.createElement("th");
+        th.innerHTML = renderValue(h);
+        applyCellStatus(th, `b${si}:${ci}:h${hi}`);
+        trh.appendChild(th);
+      });
+      thead.appendChild(trh); tbl.appendChild(thead);
+      const tbody = document.createElement("tbody");
+      c.rows.forEach((r, ri)=>{
+        const tr = document.createElement("tr");
+        for(let k=0;k<c.headers.length;k++){
+          const td = document.createElement("td");
+          td.innerHTML = renderValue(r[k] ?? "");
+          applyCellStatus(td, `b${si}:${ci}:r${ri}:${k}`);
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+      wrap.appendChild(tbl);
+    }
+  }
+  return wrap;
+}
+
+function renderTableEdit(c){
+  const box = document.createElement("div");
+  const tbl = document.createElement("table");
+  tbl.className = "table-edit";
+
+  /* ヘッダー行 */
+  const trh = document.createElement("tr");
+  c.headers.forEach((h, hi)=>{
+    const th = document.createElement("th");
+    const inp = document.createElement("input");
+    inp.value = h; inp.placeholder = "見出し";
+    inp.oninput = ()=>{ c.headers[hi] = inp.value; };
+    th.appendChild(inp);
+    trh.appendChild(th);
+  });
+  const thTools = document.createElement("th");
+  thTools.className = "table-row-tools";
+  thTools.appendChild(mkTool("＋列","列を追加", ()=>{
+    c.headers.push("");
+    c.rows.forEach(r=>r.push(""));
+    render();
+  }));
+  thTools.appendChild(mkTool("−列","末尾の列を削除", ()=>{
+    if(c.headers.length<=1) return;
+    c.headers.pop();
+    c.rows.forEach(r=>r.splice(c.headers.length));
+    render();
+  }, c.headers.length<=1, true));
+  trh.appendChild(thTools);
+  tbl.appendChild(trh);
+
+  /* データ行 */
+  c.rows.forEach((row, ri)=>{
+    const tr = document.createElement("tr");
+    for(let k=0;k<c.headers.length;k++){
+      const td = document.createElement("td");
+      const inp = document.createElement("input");
+      inp.value = row[k] ?? "";
+      inp.oninput = ()=>{ row[k] = inp.value; };
+      td.appendChild(inp);
+      tr.appendChild(td);
+    }
+    const tdT = document.createElement("td");
+    tdT.className = "table-row-tools";
+    tdT.appendChild(mkTool("×","この行を削除", ()=>{
+      c.rows.splice(ri,1);
+      if(c.rows.length===0) c.rows.push(new Array(c.headers.length).fill(""));
+      render();
+    }, false, true));
+    tr.appendChild(tdT);
+    tbl.appendChild(tr);
+  });
+  box.appendChild(tbl);
+  box.appendChild(mkTool("＋ 行追加","", ()=>{
+    c.rows.push(new Array(c.headers.length).fill(""));
+    render();
+  }));
+  return box;
+}
+
+/* ================= 部品 ================= */
+function mkInput(value, onChange){
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "edit-input";
+  inp.value = value ?? "";
+  inp.oninput = () => onChange(inp.value);
+  return inp;
+}
+function mkTool(label, title, onClick, disabled, danger){
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "tool-btn" + (danger ? " danger" : "");
+  b.textContent = label;
+  if(title) b.title = title;
+  b.disabled = !!disabled;
+  b.onclick = onClick;
+  return b;
+}
+function moveItem(arr, i, delta){
+  const j = i + delta;
+  if(j < 0 || j >= arr.length) return;
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+}
+
+/* ================= 操作系 ================= */
+function updateChrome(){
+  const has = !!data;
+  $("#btn-edit").disabled = !has;
+  $("#btn-export").disabled = !has;
+  $("#btn-revert").disabled = !has;
+  $("#btn-pdf").disabled = !has;
+  $("#btn-pdf").textContent = pdfTextCache ? "PDFと再照合" : "PDFと照合";
+  $("#btn-report").disabled = !(has && matchResults && pdfInfo);
+  const pill = $("#mode-pill");
+  pill.textContent = editing ? "朱入れモード" : "閲覧モード";
+  pill.classList.toggle("editing", editing);
+  $("#btn-edit").textContent = editing ? "閲覧に戻る" : "朱入れ（編集）";
+}
+
+function exportJson(){
+  if(!data) return;
+  const errs = validate(data);
+  if(errs.length){
+    toast("出力前検証でエラー: " + errs[0], true);
+    return;
+  }
+  const text = JSON.stringify(data, null, 2);
+  const blob = new Blob([text], {type:"application/json;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const base = ((D().meta_field && data[D().meta_field]) || "output").replace(/\.pdf$/i,"").replace(/\.json$/i,"");
+  a.download = base + "_corrected.json";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  toast("修正後のJSONを出力しました。");
+}
+
+/* ================= イベント ================= */
+$("#btn-open").onclick = () => $("#file-input").click();
+$("#file-input").onchange = (e) => { handleFile(e.target.files[0]); e.target.value = ""; };
+
+const dz = $("#dropzone");
+dz.onclick = () => $("#file-input").click();
+dz.onkeydown = (e) => { if(e.key==="Enter"||e.key===" ") $("#file-input").click(); };
+["dragover","dragenter"].forEach(ev => document.addEventListener(ev, e=>{
+  e.preventDefault(); dz.classList.add("dragover");
+}));
+["dragleave","drop"].forEach(ev => document.addEventListener(ev, e=>{
+  e.preventDefault(); dz.classList.remove("dragover");
+}));
+document.addEventListener("drop", e=>{
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if(f) handleFile(f);
+});
+
+$("#btn-edit").onclick = () => {
+  editing = !editing;
+  if(editing){ matchResults = null; }   // 編集でインデックスがずれるため照合結果を破棄
+  updateChrome();
+  render();
+  toast(editing ? "朱入れモードに切り替えました。" : "閲覧モードに戻りました。");
+};
+
+$("#btn-revert").onclick = () => {
+  if(!original) return;
+  if(confirm("すべての修正を破棄し、読み込み時の内容に戻しますか？")){
+    data = deepCopy(original);
+    render();
+    toast("読み込み時の内容に戻しました。");
+  }
+};
+
+$("#btn-export").onclick = exportJson;
+
+/* ================= PDF照合 ================= */
+let pdfTextCache = null;   // 正規化済みPDF全文
+let pdfInfo = null;        // {name, pages}
+let matchResults = null;   // Map<key, {status, score}>
+
+function normalizeText(s){
+  return String(s ?? "").normalize("NFKC").replace(/\s+/g, "");
+}
+
+/* PDF.jsをCDNから遅延読み込み（照合機能使用時のみインターネット接続が必要） */
+function loadPdfJs(){
+  if(window.pdfjsLib) return Promise.resolve();
+  return new Promise((resolve, reject)=>{
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    s.onload = ()=>{
+      try{
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        resolve();
+      }catch(e){ reject(e); }
+    };
+    s.onerror = ()=>reject(new Error("PDF.jsの読み込みに失敗しました。インターネット接続を確認してください。"));
+    document.head.appendChild(s);
+  });
+}
+
+async function extractPdf(file){
+  await loadPdfJs();
+  const buf = await file.arrayBuffer();
+  const doc = await window.pdfjsLib.getDocument({data: buf}).promise;
+  let text = "";
+  for(let p = 1; p <= doc.numPages; p++){
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    text += tc.items.map(it => it.str).join("");
+  }
+  return {text, pages: doc.numPages};
+}
+
+/* JSON中の全チェック対象文字列を key・位置ラベル付きで収集（プロファイル駆動） */
+function collectChecks(){
+  const d = D();
+  const checks = [];
+  checks.push({key:"chapter", label:"文書見出し",
+    text: d.doc_fields.map(f => data[f.field] || "").join("")});
+  getSecs().forEach((sec, si)=>{
+    const sn = sec[d.section_number_field] || `(セクション${si+1})`;
+    checks.push({key:`s${si}`, label:`${sn} セクション見出し`,
+      text:(sec[d.section_number_field]||"") + (sec[d.section_title_field]||"")});
+    secContent(sec).forEach((c, ci)=>{
+      if(typeof c === "string"){
+        checks.push({key:`b${si}:${ci}`, label:`${sn} 本文（ブロック${ci+1}）`, text:c});
+      }else if(c.type === "list"){
+        c.items.forEach((it, ii)=>checks.push({
+          key:`b${si}:${ci}:i${ii}`, label:`${sn} 箇条書き（ブロック${ci+1}）項目${ii+1}`, text:it}));
+      }else if(c.type === "table"){
+        c.headers.forEach((h, hi)=>checks.push({
+          key:`b${si}:${ci}:h${hi}`, label:`${sn} 表（ブロック${ci+1}）ヘッダー列${hi+1}`, text:h}));
+        c.rows.forEach((r, ri)=>r.forEach((v, k)=>checks.push({
+          key:`b${si}:${ci}:r${ri}:${k}`, label:`${sn} 表（ブロック${ci+1}）${ri+1}行${k+1}列`, text:v})));
+      }
+    });
+  });
+  return checks;
+}
+
+/* 1つの文字列をPDF全文と照合してスコアを返す（n-gram部分一致による簡易判定） */
+function scoreAgainstPdf(text){
+  const n = normalizeText(text);
+  if(n.length === 0 || n === "Unknown") return {status:"skip", score:0};
+  if(pdfTextCache.includes(n)) return {status:"ok", score:1};
+  if(n.length < 6) return {status:"short", score:0};   // 短文は厳密一致のみで判定
+  const L = 8, step = 4;
+  let hit = 0, total = 0;
+  for(let i = 0; i + L <= n.length; i += step){
+    total++;
+    if(pdfTextCache.includes(n.substr(i, L))) hit++;
+  }
+  if(total === 0) return {status:"miss", score:0};
+  const score = hit / total;
+  return {status: score >= 0.95 ? "ok" : score >= 0.6 ? "warn" : "miss", score};
+}
+
+function computeMatches(){
+  matchResults = new Map();
+  collectChecks().forEach(ch => matchResults.set(ch.key, scoreAgainstPdf(ch.text)));
+}
+
+/* PDF本文のうちJSONに含まれる割合（推定・参考値） */
+function coverageOfPdfInJson(){
+  if(!pdfTextCache || pdfTextCache.length === 0) return 0;
+  const jsonAll = normalizeText(collectChecks().map(c => c.text).join(""));
+  if(jsonAll.length === 0) return 0;
+  const L = 8, step = 16;
+  let hit = 0, total = 0;
+  for(let i = 0; i + L <= pdfTextCache.length; i += step){
+    total++;
+    if(jsonAll.includes(pdfTextCache.substr(i, L))) hit++;
+  }
+  return total ? hit / total : 0;
+}
+
+function badgeFor(key){
+  if(!matchResults || editing) return null;
+  const r = matchResults.get(key);
+  if(!r || r.status === "skip") return null;
+  const b = document.createElement("span");
+  b.className = "match-badge " + r.status;
+  if(r.status === "ok"){
+    b.textContent = "✓"; b.title = "PDF内に一致するテキストがあります";
+  }else if(r.status === "warn"){
+    b.textContent = `△ 一致 約${Math.round(r.score*100)}%`;
+    b.title = "PDFと部分的にしか一致しません。誤抽出・改変の可能性があります。";
+  }else if(r.status === "short"){
+    b.textContent = "？ 未検出（短文）";
+    b.title = "短い文字列のため厳密一致のみで判定しています。実際には問題ない場合もあります。";
+  }else{
+    b.textContent = "✕ PDFに見つかりません";
+    b.title = "PDF内に一致するテキストが見つかりませんでした。";
+  }
+  return b;
+}
+
+function applyCellStatus(cell, key){
+  if(!matchResults || editing) return;
+  const r = matchResults.get(key);
+  if(!r) return;
+  if(r.status === "warn"){
+    cell.classList.add("cell-warn");
+    cell.title = `PDFとの一致率 約${Math.round(r.score*100)}%`;
+  }else if(r.status === "miss" || r.status === "short"){
+    cell.classList.add("cell-miss");
+    cell.title = "PDF内に見つかりませんでした（短文の場合は厳密一致のみで判定）";
+  }
+}
+
+function tableStats(si, ci, c){
+  if(!matchResults || editing) return null;
+  let bad = 0, miss = 0;
+  const add = (key)=>{
+    const r = matchResults.get(key);
+    if(r && (r.status === "warn" || r.status === "miss" || r.status === "short")){
+      bad++;
+      if(r.status !== "warn") miss++;
+    }
+  };
+  c.headers.forEach((h, hi)=>add(`b${si}:${ci}:h${hi}`));
+  c.rows.forEach((r, ri)=>r.forEach((v, k)=>add(`b${si}:${ci}:r${ri}:${k}`)));
+  return {bad, miss};
+}
+
+function buildSummary(){
+  if(!matchResults || editing || !pdfInfo) return null;
+  let ok=0, warn=0, miss=0, short=0, skip=0;
+  matchResults.forEach(r=>{
+    if(r.status==="ok") ok++;
+    else if(r.status==="warn") warn++;
+    else if(r.status==="miss") miss++;
+    else if(r.status==="short") short++;
+    else skip++;
+  });
+  const cov = Math.round(coverageOfPdfInJson() * 100);
+  const div = document.createElement("div");
+  div.id = "match-summary";
+  div.innerHTML =
+    `<h3>PDF照合結果：${escapeHtml(pdfInfo.name)}（${pdfInfo.pages}ページ）</h3>` +
+    `<div class="counts">` +
+      `<span class="match-badge ok">✓ 一致 ${ok}</span>` +
+      `<span class="match-badge warn">△ 部分一致 ${warn}</span>` +
+      `<span class="match-badge miss">✕ 未検出 ${miss}</span>` +
+      `<span class="match-badge short">？ 短文未検出 ${short}</span>` +
+      `<span>対象外（空・Unknown）: ${skip}</span>` +
+    `</div>` +
+    `<div>PDF本文のうちJSONに含まれる割合（推定）: 約${cov}%　※ヘッダー・ページ番号等のノイズを含む参考値</div>` +
+    `<div class="note">照合は空白除去・全角半角統一（NFKC正規化）後のテキスト部分一致による簡易判定です。` +
+    `表の行・列の構造やセクションの読み順が正しいかは検証できません。` +
+    `内容を編集した場合は「PDFと再照合」を押してください。</div>`;
+  return div;
+}
+
+$("#btn-pdf").onclick = () => {
+  if(!data) return;
+  if(pdfTextCache){
+    if(editing){ editing = false; }
+    computeMatches();
+    updateChrome();
+    render();
+    toast("再照合しました。");
+  }else{
+    $("#pdf-input").click();
+  }
+};
+
+$("#pdf-input").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if(!f) return;
+  const btn = $("#btn-pdf");
+  btn.disabled = true;
+  toast("PDFを解析しています…");
+  try{
+    const {text, pages} = await extractPdf(f);
+    const norm = normalizeText(text);
+    pdfTextCache = norm;
+    pdfInfo = {name: f.name, pages};
+    if(norm.length < pages * 20){
+      pdfTextCache = null; pdfInfo = null;
+      toast("このPDFからはテキストがほとんど抽出できません。スキャン画像型PDFの可能性が高く、照合できません（OCR処理が別途必要です）。", true);
+      return;
+    }
+    computeMatches();
+    if(editing){ editing = false; }
+    render();
+    toast(`照合が完了しました（${pages}ページ・抽出 ${norm.length} 文字）。`);
+  }catch(err){
+    toast("PDF照合に失敗しました: " + err.message, true);
+  }finally{
+    btn.disabled = !data;
+    updateChrome();
+  }
+};
+
+/* ================= PDFからJSON生成（ルールベース） ================= */
+
+/* 座標付きテキストを抽出し、行（列区切り情報付き）に再構成する */
+async function extractPdfLayout(file){
+  await loadPdfJs();
+  const buf = await file.arrayBuffer();
+  const doc = await window.pdfjsLib.getDocument({data: buf}).promise;
+  const pages = [];
+  let totalChars = 0;
+  for(let p = 1; p <= doc.numPages; p++){
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    const items = tc.items
+      .filter(it => it.str.trim() !== "")
+      .map(it => ({
+        str: it.str,
+        x: it.transform[4],
+        y: it.transform[5],
+        w: it.width || 0,
+        h: it.height || Math.abs(it.transform[3]) || 10
+      }));
+    totalChars += items.reduce((a, i) => a + i.str.length, 0);
+
+    /* y座標で行グルーピング */
+    const lines = [];
+    for(const it of items){
+      const tol = Math.max(it.h * 0.6, 3);
+      let line = lines.find(L => Math.abs(L.y - it.y) <= tol);
+      if(!line){ line = {y: it.y, items: []}; lines.push(line); }
+      line.items.push(it);
+    }
+    lines.sort((a, b) => b.y - a.y);   // 上から下へ
+
+    /* 行内をx順に結合。大きな水平ギャップは列区切り(セグメント)として保持 */
+    const outLines = [];
+    for(const L of lines){
+      L.items.sort((a, b) => a.x - b.x);
+      const segs = [];
+      let cur = "", prevEnd = null, fh = L.items[0].h || 10;
+      for(const it of L.items){
+        if(prevEnd !== null && it.x - prevEnd > Math.max(fh * 1.6, 12)){
+          segs.push(cur); cur = "";
+        }
+        cur += it.str;
+        prevEnd = it.x + it.w;
+        if(it.h) fh = it.h;
+      }
+      segs.push(cur);
+      const cleanSegs = segs.map(s => s.trim()).filter(s => s !== "");
+      const text = cleanSegs.join("\t");
+      if(text) outLines.push({text, segs: cleanSegs});
+    }
+    pages.push(outLines);
+  }
+  return {pages, numPages: doc.numPages, totalChars};
+}
+
+/* ページ番号行・繰り返しヘッダー/フッターを除去 */
+function stripRepeats(pages){
+  const counts = new Map();
+  if(pages.length >= 3){
+    pages.forEach(pl => {
+      const cand = [...pl.slice(0, 2), ...pl.slice(-2)];
+      new Set(cand.map(l => l.text.replace(/[0-9０-９]/g, "#"))).forEach(t =>
+        counts.set(t, (counts.get(t) || 0) + 1));
+    });
+  }
+  const thresh = Math.max(2, Math.floor(pages.length * 0.6));
+  return pages.map(pl => pl.filter((l, idx) => {
+    if(/^[-－ー―\s　]*[0-9０-９]+[-－ー―\s　]*$/.test(l.text)) return false;  // ページ番号
+    const isEdge = idx < 2 || idx >= pl.length - 2;
+    if(isEdge && pages.length >= 3){
+      const key = l.text.replace(/[0-9０-９]/g, "#");
+      if((counts.get(key) || 0) >= thresh) return false;   // 繰り返しヘッダー/フッター
+    }
+    return true;
+  }));
+}
+
+/* 行の並びからプロファイル（様式定義）に従ってJSONを構築する */
+function buildJsonFromLines(pages, fileName){
+  const prof = activeProfile;
+  const d = prof.display;
+  const ex = prof.extraction || {};
+  const UNK = (ex.unknown_value !== undefined) ? ex.unknown_value : "Unknown";
+
+  const flat = [];
+  pages.forEach(pl => pl.forEach(l => flat.push(l)));
+
+  const json = {};
+  if(d.meta_field) json[d.meta_field] = fileName;
+  d.doc_fields.forEach(f => { json[f.field] = UNK; });
+  json[d.sections_field] = [];
+
+  const reChapter = (ex.doc_heading && ex.doc_heading.pattern) ? new RegExp(ex.doc_heading.pattern) : null;
+  const reSection = (ex.section_heading && ex.section_heading.pattern) ? new RegExp(ex.section_heading.pattern) : null;
+  const reList = ex.list_marker_pattern ? new RegExp(ex.list_marker_pattern) : null;
+  const maxTitle = (ex.section_heading && ex.section_heading.max_title_length) || 40;
+
+  let docFound = false;
+  let curSec = null;
+  let para = [];        // 段落バッファ
+  let listBuf = null;   // {type:'list', items:[]}
+  let tableBuf = null;  // segs配列の配列
+
+  function ensureSec(){
+    if(!curSec){
+      curSec = {[d.section_number_field]: UNK, [d.section_title_field]: UNK, [d.content_field]: []};
+      json[d.sections_field].push(curSec);
+    }
+    return curSec;
+  }
+  function padRow(r, c){ const o = r.slice(0, c); while(o.length < c) o.push(""); return o; }
+  function flushPara(){
+    if(para.length){ ensureSec()[d.content_field].push(para.join("")); para = []; }
+  }
+  function flushList(){
+    if(listBuf && listBuf.items.length) ensureSec()[d.content_field].push(listBuf);
+    listBuf = null;
+  }
+  function flushTable(){
+    if(tableBuf && tableBuf.length >= 2){
+      const cols = Math.max(...tableBuf.map(r => r.length));
+      ensureSec()[d.content_field].push({
+        type: "table",
+        headers: padRow(tableBuf[0], cols),
+        rows: tableBuf.slice(1).map(r => padRow(r, cols))
+      });
+    }else if(tableBuf && tableBuf.length === 1){
+      para.push(tableBuf[0].join("　"));   // 1行だけなら段落に戻す
+    }
+    tableBuf = null;
+  }
+  function flushAll(){ flushTable(); flushList(); flushPara(); }
+
+  for(const line of flat){
+    const t = line.text.replace(/\t/g, "　").trim();
+
+    /* 文書見出し（最初の1回のみ）: キャプチャグループを fields に順に割当 */
+    if(reChapter && !docFound){
+      const m = t.match(reChapter);
+      if(m){
+        flushAll();
+        ex.doc_heading.fields.forEach((fname, i) => {
+          const v = (m[i + 1] || "").trim();
+          json[fname] = v !== "" ? v : UNK;
+        });
+        docFound = true;
+        continue;
+      }
+    }
+
+    /* セクション見出し（列区切りが少なく、句読点を含まない短い行のみ） */
+    if(reSection){
+      const m = t.match(reSection);
+      if(m && line.segs.length <= 2 && (m[2] || "").length <= maxTitle && !/[。、]/.test(m[2] || "")){
+        flushAll();
+        curSec = {[d.section_number_field]: UNK, [d.section_title_field]: UNK, [d.content_field]: []};
+        ex.section_heading.fields.forEach((fname, i) => {
+          let v = (m[i + 1] || "").trim();
+          if(fname === d.section_number_field){
+            v = v.replace(/[．]/g, ".").replace(/\.$/, "");
+          }
+          curSec[fname] = v !== "" ? v : UNK;
+        });
+        json[d.sections_field].push(curSec);
+        continue;
+      }
+    }
+
+    /* 表候補：2列以上に分かれた行の連続 */
+    if(line.segs.length >= 2){
+      flushList(); flushPara();
+      if(!tableBuf) tableBuf = [];
+      tableBuf.push(line.segs);
+      continue;
+    }else if(tableBuf){
+      flushTable();
+    }
+
+    /* 箇条書き */
+    if(reList && reList.test(t)){
+      flushPara();
+      if(!listBuf) listBuf = {type: "list", items: []};
+      listBuf.items.push(t.replace(reList, "").trim() || t);
+      continue;
+    }else if(listBuf){
+      flushList();
+    }
+
+    /* 段落（「。」で確定） */
+    para.push(t);
+    if(/[。．.]$/.test(t)) flushPara();
+  }
+  flushAll();
+
+  if(json[d.sections_field].length === 0){
+    json[d.sections_field].push({[d.section_number_field]: UNK, [d.section_title_field]: UNK,
+      [d.content_field]: ["（本文を抽出できませんでした）"]});
+  }
+  return json;
+}
+
+$("#btn-gen").onclick = () => $("#gen-input").click();
+
+$("#gen-input").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if(!f) return;
+  if(data && !confirm("現在表示中の内容を破棄して、このPDFから新しくJSONを生成しますか？")) return;
+  const btn = $("#btn-gen");
+  btn.disabled = true;
+  toast("PDFを解析してJSONを生成しています…");
+  try{
+    const {pages, numPages, totalChars} = await extractPdfLayout(f);
+    if(totalChars < numPages * 20){
+      toast("テキストがほとんど抽出できません。スキャン画像型PDFの可能性が高く、この方式では生成できません。", true);
+      return;
+    }
+    const cleaned = stripRepeats(pages);
+    const json = buildJsonFromLines(cleaned, f.name);
+    data = json;
+    original = deepCopy(json);
+    editing = false;
+    /* 生成元PDFのテキストをキャッシュし、照合を自動実行（自己検証） */
+    pdfTextCache = normalizeText(pages.flat().map(l => l.text).join(""));
+    pdfInfo = {name: f.name, pages: numPages};
+    computeMatches();
+    $("#dropzone").style.display = "none";
+    $("#paper-wrap").style.display = "block";
+    updateChrome();
+    render();
+    toast(`JSONを生成しました（様式: ${activeProfile.profile_name} / ${numPages}ページ・${json[activeProfile.display.sections_field].length}セクション）。自動抽出のため、必ず朱入れモードで内容を確認してください。`);
+  }catch(err){
+    toast("生成に失敗しました: " + err.message, true);
+  }finally{
+    btn.disabled = false;
+  }
+};
+
+/* ================= 照合レポート出力 ================= */
+
+const REPORT_STATUS_NAME = {ok:"一致", warn:"部分一致", miss:"未検出", short:"未検出（短文）", skip:"対象外"};
+
+/* レポートHTMLの組み立て（純粋関数：テスト可能にするため引数のみに依存） */
+function buildReportHtml(payload){
+  const {jsonName, pdfName, pages, cov, cnt, rows, generatedAt, csvUri} = payload;
+  const esc = escapeHtml;
+  const trunc = s => s.length > 150 ? s.slice(0, 150) + "…" : s;
+  const order = {miss:0, short:1, warn:2, ok:3, skip:4};
+  const sorted = [...rows].sort((a, b) => order[a.status] - order[b.status]);
+  const total = rows.length;
+  const checked = total - cnt.skip;
+
+  const detailRows = sorted.map(r =>
+    `<tr class="st-${r.status}">` +
+    `<td>${esc(r.label)}</td>` +
+    `<td class="st">${REPORT_STATUS_NAME[r.status]}</td>` +
+    `<td class="num">${r.status === "skip" ? "－" : Math.round(r.score * 100) + "%"}</td>` +
+    `<td>${esc(trunc(r.text))}</td></tr>`
+  ).join("\n");
+
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>PDF照合レポート - ${esc(jsonName)}</title>
+<style>
+  body{font-family:"Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif;
+       color:#1a1a1a;margin:40px auto;max-width:960px;padding:0 20px;font-size:13px;line-height:1.8;}
+  h1{font-size:20px;color:#22436b;border-bottom:3px solid #22436b;padding-bottom:8px;letter-spacing:.06em;}
+  h2{font-size:15px;color:#22436b;margin-top:32px;border-left:5px solid #22436b;padding-left:10px;}
+  table{border-collapse:collapse;width:100%;margin:12px 0;}
+  th,td{border:1px solid #999;padding:5px 9px;text-align:left;vertical-align:top;}
+  th{background:#eef1f5;}
+  td.num{text-align:right;white-space:nowrap;}
+  td.st{white-space:nowrap;font-weight:600;}
+  .meta td:first-child{background:#f5f4f1;width:180px;white-space:nowrap;}
+  tr.st-miss td.st,tr.st-short td.st{color:#b93a2b;}
+  tr.st-miss{background:#fbeeec;}
+  tr.st-short{background:#fdf6f5;}
+  tr.st-warn{background:#fdf3e0;}
+  tr.st-warn td.st{color:#a06a10;}
+  tr.st-ok td.st{color:#2e7d46;}
+  tr.st-skip{color:#888;}
+  .note{color:#666;font-size:11.5px;background:#f5f4f1;padding:12px 16px;border-radius:6px;margin-top:24px;}
+  .toolbar{margin:16px 0;}
+  .toolbar a,.toolbar button{
+    display:inline-block;padding:7px 16px;border:1px solid #22436b;border-radius:4px;
+    background:#22436b;color:#fff;text-decoration:none;font-size:13px;cursor:pointer;margin-right:8px;}
+  @media print{.toolbar{display:none;} body{margin:0;} tr{break-inside:avoid;}}
+</style>
+</head>
+<body>
+<h1>PDF照合レポート</h1>
+<div class="toolbar">
+  <button onclick="window.print()">印刷 / PDF保存</button>
+  <a href="${csvUri}" download="${esc(jsonName.replace(/\.[^.]*$/, ""))}_照合明細.csv">明細をCSVで保存</a>
+</div>
+
+<h2>1. 照合概要</h2>
+<table class="meta">
+  <tr><td>対象JSON（file_name）</td><td>${esc(jsonName)}</td></tr>
+  <tr><td>照合先PDF</td><td>${esc(pdfName)}（${pages}ページ）</td></tr>
+  <tr><td>レポート作成日時</td><td>${esc(generatedAt)}</td></tr>
+  <tr><td>チェック項目数</td><td>${total} 件（うち対象外 ${cnt.skip} 件を除く ${checked} 件を判定）</td></tr>
+</table>
+
+<h2>2. 判定結果の集計</h2>
+<table>
+  <tr><th>判定</th><th>件数</th><th>説明</th></tr>
+  <tr class="st-ok"><td class="st">一致</td><td class="num">${cnt.ok}</td><td>PDF内に一致するテキストを確認</td></tr>
+  <tr class="st-warn"><td class="st">部分一致</td><td class="num">${cnt.warn}</td><td>一致率60〜95%。誤抽出・改変の可能性があり要確認</td></tr>
+  <tr class="st-miss"><td class="st">未検出</td><td class="num">${cnt.miss}</td><td>PDF内に見つからず。要修正の可能性が高い</td></tr>
+  <tr class="st-short"><td class="st">未検出（短文）</td><td class="num">${cnt.short}</td><td>6文字未満のため厳密一致のみで判定。誤判定の可能性あり</td></tr>
+  <tr class="st-skip"><td class="st">対象外</td><td class="num">${cnt.skip}</td><td>空文字または "Unknown"</td></tr>
+</table>
+<p>PDF本文のうちJSONに含まれる割合（推定）: <b>約${cov}%</b>（JSON側の抽出漏れの目安。ヘッダー・ページ番号等のノイズを含む参考値）</p>
+
+<h2>3. 明細（問題のある項目を先頭に表示）</h2>
+<table>
+  <tr><th style="width:220px">位置</th><th style="width:100px">判定</th><th style="width:70px">一致率</th><th>テキスト（先頭150文字）</th></tr>
+${detailRows}
+</table>
+
+<div class="note"><b>判定方法と限界：</b>照合は空白除去・全角半角統一（NFKC正規化）後のテキストを、
+8文字単位の部分文字列一致率で判定する簡易方式です。表の行・列構造の正しさ、セクションの読み順、
+PDF内の図・画像に含まれる文字は検証できません。本レポートは人による確認・修正（朱入れ）を支援する
+参考資料であり、内容の正しさを保証するものではありません。</div>
+</body>
+</html>`;
+}
+
+function exportReport(){
+  if(!data || !matchResults || !pdfInfo){
+    toast("先に「PDFと照合」を実行してください。", true);
+    return;
+  }
+  const checks = collectChecks();
+  const rows = checks.map(ch => {
+    const r = matchResults.get(ch.key) || {status:"skip", score:0};
+    return {label: ch.label, status: r.status, score: r.score, text: String(ch.text ?? "")};
+  });
+  const cnt = {ok:0, warn:0, miss:0, short:0, skip:0};
+  rows.forEach(r => cnt[r.status]++);
+
+  /* CSV（BOM付きUTF-8・Excel対応） */
+  const csvEsc = s => '"' + String(s).replace(/"/g, '""') + '"';
+  const csvLines = ["位置,判定,一致率(%),テキスト"].concat(rows.map(r =>
+    [csvEsc(r.label), csvEsc(REPORT_STATUS_NAME[r.status]),
+     r.status === "skip" ? "" : Math.round(r.score * 100), csvEsc(r.text)].join(",")));
+  const csvUri = "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFF" + csvLines.join("\r\n"));
+
+  const html = buildReportHtml({
+    jsonName: (D().meta_field && data[D().meta_field]) || "untitled",
+    pdfName: pdfInfo.name,
+    pages: pdfInfo.pages,
+    cov: Math.round(coverageOfPdfInJson() * 100),
+    cnt, rows,
+    generatedAt: new Date().toLocaleString("ja-JP"),
+    csvUri
+  });
+
+  const blob = new Blob([html], {type:"text/html;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const base = ((D().meta_field && data[D().meta_field]) || "output").replace(/\.pdf$/i, "").replace(/\.json$/i, "");
+  a.download = base + "_照合レポート.html";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  toast("照合レポートを出力しました。ブラウザで開き「印刷 / PDF保存」でPDF化できます。");
+}
+
+$("#btn-report").onclick = exportReport;
+
+/* ================= 様式プロファイルUI ================= */
+function setActiveProfile(p){
+  activeProfile = p;
+  $("#profile-select").value = String(profiles.indexOf(p));
+}
+
+function refreshProfileSelect(){
+  const sel = $("#profile-select");
+  sel.innerHTML = "";
+  profiles.forEach((p, i)=>{
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = p.profile_name;
+    sel.appendChild(o);
+  });
+  sel.value = String(profiles.indexOf(activeProfile));
+}
+
+$("#profile-select").onchange = (e) => {
+  activeProfile = profiles[+e.target.value];
+  matchResults = null;   // フィールド構成が変わるため照合結果は無効化
+  if(data){
+    const errs = validate(data);
+    if(errs.length){
+      toast(`注意: 現在のデータは様式「${activeProfile.profile_name}」に一致しません（エラー${errs.length}件）。表示が崩れる場合は元の様式に戻してください。`, true);
+    }else{
+      toast(`様式「${activeProfile.profile_name}」を適用しました。`);
+    }
+    updateChrome();
+    render();
+  }else{
+    toast(`様式「${activeProfile.profile_name}」を選択しました。`);
+  }
+};
+
+$("#btn-profile").onclick = () => $("#profile-input").click();
+
+$("#profile-input").onchange = (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if(!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    let p;
+    try{ p = JSON.parse(reader.result); }
+    catch(err){ toast("様式定義の解析に失敗しました: " + err.message, true); return; }
+    const errs = validateProfile(p);
+    if(errs.length){
+      toast(`様式定義エラー（${errs.length}件）: ${errs[0]}`, true);
+      console.warn("様式定義エラー:", errs);
+      return;
+    }
+    /* 同名の様式は置き換え（既定様式は保護） */
+    const idx = profiles.findIndex(x => x.profile_name === p.profile_name);
+    if(idx === 0){
+      toast("既定様式と同じ名前は使用できません。profile_name を変更してください。", true);
+      return;
+    }
+    if(idx > 0){ profiles[idx] = p; }
+    else{ profiles.push(p); }
+    activeProfile = p;
+    matchResults = null;
+    refreshProfileSelect();
+    if(data){
+      const dErrs = validate(data);
+      if(dErrs.length) toast(`様式「${p.profile_name}」を登録しました。注意: 現在のデータはこの様式に一致しません。`, true);
+      else toast(`様式「${p.profile_name}」を登録し、適用しました。`);
+      updateChrome(); render();
+    }else{
+      toast(`様式「${p.profile_name}」を登録しました。この状態でJSON読み込み・PDF生成ができます。`);
+    }
+  };
+  reader.onerror = () => toast("様式定義ファイルの読み込みに失敗しました。", true);
+  reader.readAsText(f, "UTF-8");
+};
+
+/* 様式定義の雛形ダウンロード */
+$("#tmpl-link").onclick = (e) => {
+  e.preventDefault();
+  const tmpl = deepCopy(DEFAULT_PROFILE);
+  tmpl.profile_name = "（新しい様式名に変更してください）";
+  tmpl["_readme"] = [
+    "この雛形を編集して「様式登録」から登録してください。登録は本ツールを開いている間のみ有効です（ファイルは手元に保管してください）。",
+    "display: 表示定義。meta_field=用紙右上に表示するフィールド名（不要ならこのキーごと削除）。doc_fields=中央の文書見出しに表示するフィールドの配列（style: doc_number=小さめ/doc_title=大きめ）。",
+    "sections_field/section_number_field/section_title_field/content_field: セクション配列と各フィールドの名前。内容(content)は 文字列 / {type:'list',items:[]} / {type:'table',headers:[],rows:[]} の3形式（この構造は全様式で共通）。",
+    "extraction: PDFからのJSON生成ルール。doc_heading/section_headingのpatternはJavaScript正規表現文字列で、キャプチャグループが順にfieldsへ割り当てられます。list_marker_patternは箇条書き行頭記号。",
+    "schema: 追加検証用のJSON Schema（任意、null可）。対応キーワード: type/properties/required/items/enum/oneOf/anyOf。$refやallOfは無視されます。"
+  ];
+  const blob = new Blob([JSON.stringify(tmpl, null, 2)], {type:"application/json;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "様式定義_雛形.json";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  toast("様式定義の雛形をダウンロードしました。");
+};
+
+refreshProfileSelect();
+
+/* ================= サンプルデータ ================= */
+$("#btn-sample").onclick = () => {
+  setActiveProfile(DEFAULT_PROFILE);   // サンプルは既定様式
+  loadJsonText(JSON.stringify({
+    file_name: "sample_chapter1.pdf",
+    chapter_number: "第1章",
+    chapter_title: "一般事項",
+    sections: [
+      {
+        section_number: "1.1",
+        section_title: "適用範囲",
+        content: [
+          "本仕様書は、本工事に適用する一般事項について定めるものである。本仕様書に定めのない事項については、監督職員と協議のうえ決定する。",
+          { type: "list", items: [
+            "設計図書に記載された事項",
+            "監督職員の指示による事項",
+            "関係法令および基準類に定める事項"
+          ]}
+        ]
+      },
+      {
+        section_number: "1.2",
+        section_title: "提出書類",
+        content: [
+          "受注者は、次の書類を所定の期日までに提出しなければならない。",
+          { type: "table",
+            headers: ["書類名", "提出時期", "部数"],
+            rows: [
+              ["施工計画書", "着工前", "2部"],
+              ["工程表", "着工前", "2部"],
+              ["完成図書", "完成時", "1部"]
+            ]
+          }
+        ]
+      },
+      {
+        section_number: "Unknown",
+        section_title: "Unknown",
+        content: ["（抽出に失敗した項目の表示例です。朱入れモードで修正できます。）"]
+      }
+    ]
+  }), "サンプルデータ");
+};
+</script>
+</body>
+</html>
